@@ -212,7 +212,7 @@ profile 插件行的 `config` 全部可选。前九项由设置页托管，后�
 
 ### 同步上游门禁
 
-从上游同步时必须按 [docs/UPSTREAM-SYNC-GATES.md](docs/UPSTREAM-SYNC-GATES.md) 执行：G0 工作树 → G1 本地定制保护 → G2 上游差异审查 → G3 测试 → G4 包内容 → G5 安装 → G6 回退。最短规则：不在冲突工作树打包、不用 `latest`、不跳过 `preflight` / `postinstall`。
+当前本地插件就是目标状态，不需要更新成上游的样子。从上游同步时必须按 [docs/UPSTREAM-SYNC-GATES.md](docs/UPSTREAM-SYNC-GATES.md) 执行：G0 工作树 → G1 本地定制保护 → G2 上游差异审查 → G3 测试 → G4 包内容 → G5 安装 → G6 回退。最短规则：不在冲突工作树打包、不用 `latest`、不跳过 `preflight` / `postinstall`；上游新增的无关入口默认不采纳。
 
 ### 代码层改动（摘要）
 
