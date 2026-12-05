@@ -1,0 +1,96 @@
+# 同步上游流程门禁
+
+本文件说明把 `upstream/main`（huaguoxingkong/dsh-prompt-rewriter）同步进本 fork（langkeshuo-ai/dsh-prompt-rewriter）时必须通过的门禁。任何一道门禁失败，都停在原地并记录原因，不得跳到下一步。
+
+## 固定基线与分支职责
+
+| 名称 | 用途 | 约束 |
+|---|---|---|
+| `local/anthropic-icon-1.9.0` | 本地图标与提示定制基线 | 只作为历史基线，不直接发布 |
+| `fix/prompt-rewriter-bc-update-policy` | B+C 设置 + 入口清理 + 更新门禁的干净发布分支 | 打包和安装只允许从这里出 |
+| `remove-upstream-links` | 历史入口清理分支 | 存在未完成 merge 时禁止打包、禁止安装 |
+| `upstream/main` | 上游主线 | 只读同步来源，不直接覆盖本地定制 |
+
+发布版本固定为 `1.9.0`。升级版本必须先改 `package.json`、`CHANGELOG.md` 和本文件，再改外部策略锁。
+
+## G0 工作树门禁（同步前）
+
+- 当前分支不是 `remove-upstream-links` 的冲突现场。
+- `git status --short` 为空；`MERGE_HEAD` 不存在；没有 `UU` / `DU` 未解决文件。
+- `git diff --check` 不报告冲突标记或空白错误。
+- 记录本次要合并的 `upstream/main` SHA 和提交范围。
+
+## G1 本地定制保护门禁
+
+以下内容必须在合并后仍然存在：
+
+- 设置项：`promptStyle`、`promptStructure`、`referenceProject`。
+- 设置页标题与双语标签：`settings.style.title`、`settings.project.title`。
+- 入口清理：以下标记必须全部不存在：
+  - `settings.changelog`
+  - `settings.feedback`
+  - `settings.star`
+  - `settings.changelog.full`
+- 输入框定制：`.dsh-pe_fish` 的图标形状/颜色，`conversation.input.right` 的 `prompt-enhance` 槽位与 `order: 50`。
+- 上游的上下文、附件、规则集、快捷键等既有功能不主动删除。
+
+## G2 上游差异审查门禁
+
+- `git fetch upstream --tags`
+- 查看 `git log --oneline --decorate main..upstream/main` 与 `git diff --stat main...upstream/main`。
+- 重点审查：`index.js`、`client.js`、`locale/*.json`、`tests/*`。
+- 上游新增能力与本地定制冲突时，先在提交说明或 PR 中写清取舍，不允许直接覆盖本地定制。
+- 禁止在未解决冲突、未审阅差异的情况下合并。
+
+## G3 合并后测试门禁
+
+```sh
+npm run check
+npm test
+npm run pack
+npm run gate:local
+```
+
+全部 exit 0，且 `gate:local` 输出 `ALL ARTEFACT CHECKS PASSED`。缺一项都不算通过。
+
+## G4 包内容门禁
+
+- 版本精确等于 `1.9.0`（或升级后的已登记版本）。
+- tgz 必须包含 G1 的必需标记，且不包含 G1 的禁止标记。
+- 记录 tgz 的 SHA256，并确认 tarball 没有多余文件或缺失文件。
+- 任何包内容变化都要同步更新外部更新策略锁里的 artifact 哈希。
+
+## G5 安装门禁
+
+- 外部维护工作区的 `update-policy.json` 必须指向同一个 tgz 和同一个 SHA256。
+- 运行 `check-rewrite-update.py --phase preflight`，要求 `ok=true`。
+- 备份当前 profile 的 `package.json`、`pnpm-lock.yaml`、`cordis.patch.yml`、`pnpm-workspace.yaml` 和旧插件完整目录。
+- 串行执行 `remove_bundle` → `install_bundle target=file:<精确 tgz>`；禁止 `latest`，禁止 `registry=file:///`。
+- 运行 `check-rewrite-update.py --phase postinstall`，要求 `ok=true`、`errors=0`、`warnings=0`。
+- `plugin_manager` 确认 `enabled=true`、`fiberPhase=active`。
+- 最后在 DSH 桌面设置页做一次肉眼验收；界面未刷新时先重载 Client，不要重复安装。
+
+## G6 回退门禁
+
+- 保留安装前备份、旧插件目录和旧 tgz 的 SHA256。
+- 回退顺序：恢复 profile 四个文件 → 恢复旧插件目录 → 重新跑 G3/G4/G5 的相关门禁。
+- 只在实际恢复完成后才宣告回退成功；未验证前按“状态未知”记录。
+
+## 一页检查表
+
+| 门禁 | 检查项 | 通过标准 |
+|---|---|---|
+| G0 | 工作树 | clean，无 `MERGE_HEAD` / `UU` / 冲突标记 |
+| G1 | 本地定制 | 三个设置字段 + 入口清理标记符合预期 |
+| G2 | 上游差异 | 已审阅 diff，冲突有书面取舍 |
+| G3 | 测试 | `check` / `test` / `pack` / `gate:local` 全 exit 0 |
+| G4 | 包内容 | 版本、必需标记、禁止标记、SHA256 全匹配 |
+| G5 | 安装 | preflight、备份、串行安装、postinstall、插件 active |
+| G6 | 回退 | 备份可用，恢复后重新验证 |
+
+## 失败处理
+
+- 任一 `preflight` 检查失败：停止安装，修源码或重新打包，不执行 `remove_bundle`。
+- 安装阶段失败：读取 `packageResult.output` 原文，不盲重试；确认是否已部分生效，再按备份回退。
+- `postinstall` 失败：标记为“未完成/状态未知”，不重启、不继续改写；先保存差异。
+- 测试或包门禁失败：不允许打包，更不允许安装。

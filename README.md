@@ -208,15 +208,21 @@ profile 插件行的 `config` 全部可选。前九项由设置页托管，后�
 
 ## 本地定制说明（基于上游 v1.9.0）
 
-本仓库是 [huaguoxingkong/dsh-prompt-rewriter](https://github.com/huaguoxingkong/dsh-prompt-rewriter) **v1.9.0** 的本地定制版：只改了输入框右侧增强按钮的图标，其余功能与上游一致。上游作者署名与 MIT 许可证见 [AUTHORS](AUTHORS) 与 [LICENSE](LICENSE)。
+本仓库是 [huaguoxingkong/dsh-prompt-rewriter](https://github.com/huaguoxingkong/dsh-prompt-rewriter) **v1.9.0** 的本地定制版。当前定制包含：输入框图标与位置调整、提示词增强的 B+C 设置（改写风格 / 输出结构 / 参考项目文件）、以及移除指向原仓库的 Star、issue、更新日志入口。上游作者署名与 MIT 许可证见 [AUTHORS](AUTHORS) 与 [LICENSE](LICENSE)。
 
-### 代码层改动（唯一一处）
+### 同步上游门禁
+
+从上游同步时必须按 [docs/UPSTREAM-SYNC-GATES.md](docs/UPSTREAM-SYNC-GATES.md) 执行：G0 工作树 → G1 本地定制保护 → G2 上游差异审查 → G3 测试 → G4 包内容 → G5 安装 → G6 回退。最短规则：不在冲突工作树打包、不用 `latest`、不跳过 `preflight` / `postinstall`。
+
+### 代码层改动（摘要）
 
 | 文件 | 位置 | 内容 |
 |---|---|---|
 | `client.js` | `.dsh-pe_fish` 样式（约 74 行） | `height:14px;width:auto` → `height:14px;width:14px;color:#D97757` |
 | `client.js` | `FishIcon()`（约 420 行） | DeepSeek 大肥鱼实心路径 → 四射线星爆描边（`viewBox 0 0 24 24`、`strokeWidth:3`） |
 | `icon.svg` | 整文件 | 同步替换为同形状、`#D97757` 描边 |
+| `index.js` | 配置与提示词选择 | 新增 `promptStyle`、`promptStructure`、`referenceProject`；按风格/结构追加系统提示；项目上下文通过 `workspaceFiles`/`skills.list` 只读读取，含敏感文件过滤 |
+| `client.js` | 设置页 | 新增“改写风格”“输出结构”“参考项目文件”三组控件与双语标签；移除 `settings.changelog`、`settings.feedback`、`settings.star`、`settings.changelog.full` 入口 |
 | `tests/test-client.mjs` | 两处图标断言 | 随形状更新（方形 `0 0 24 24`、四条射线、无上游鱼形路径），其余用例未改 |
 
 纯图形改动为 `15 insertions(+), 4 deletions(-)`；另重写了两处因此失真的注释（「官方大肥鱼」与实际绘制的星爆不符），故 `client.js` 在本提交中合计 `27 insertions(+), 12 deletions(-)`。
