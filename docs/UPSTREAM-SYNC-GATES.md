@@ -12,6 +12,19 @@
 - 除本文件明确列出并完成 G1–G5 验收的内容外，不得新增任何 UI 入口或改变现有外观。
 - 判断标准只有一句：**更新后必须仍然像现在这个本地插件，不能多出上游那些没用的东西。**
 
+### 两条最高优先级硬性规则
+
+同步完成后，设置页里只要出现下面任意一项，**一律判定验收失败**，不讨论、不保留、不复用：
+
+| 编号 | 禁止项 | 中文原文 | 对应标记 |
+|---|---|---|---|
+| H1 | 「更新日志」整块入口 | 更新日志、共 N 个版本、在 GitHub 查看完整日志 ↗ | `settings.changelog`、`settings.changelog.title`、`settings.changelog.full` |
+| H2 | GitHub 点 Star 入口 | 点个 Star ⭐ | `settings.star` |
+
+判定失败后的动作：移除该入口及其专用样式、文案、Host 字段，重跑 G3，再重新走 G4 之后的所有门禁。
+
+> 补充：`settings.feedback`（遇到问题？提 issue ↗）属同一类上游多余入口，同样按失败处理。
+
 ## 固定基线与分支职责
 
 | 名称 | 用途 | 约束 |
@@ -41,6 +54,23 @@
   - `settings.feedback`
   - `settings.star`
   - `settings.changelog.full`
+
+**G1 硬性判定（失败即停，不得进入 G2）**
+
+- **H1 更新日志入口**：出现「更新日志」整块（版本折叠列表）或 `settings.changelog*` 任一标记 → G1 失败。
+- **H2 GitHub 点 Star 入口**：出现「点个 Star ⭐」或 `settings.star` → G1 失败。
+- 上述任意一项命中即判**验收失败**；两项都未出现才算 G1 通过。
+- 同一类问题同样按失败处理：`settings.feedback`（遇到问题？提 issue ↗）。
+
+检查方式（打包后、安装前必须各跑一次，两次都必须**无输出**）：
+
+```sh
+grep -nE "settings\.(changelog|star|feedback)" client.js
+grep -nE "changelog|点个 Star|提 issue" locale/zh.json locale/en.json
+```
+
+本地现状已实测：两条命令均无输出，`locale/zh.json` 只剩 `meta.title` 和 `meta.description`。同步后若任何一条重新输出，即为 G1 失败。
+
 - 输入框定制：`.dsh-pe_fish` 的图标形状/颜色，`conversation.input.right` 的 `prompt-enhance` 槽位与 `order: 50`。
 - 上游的上下文、附件、规则集、快捷键等既有功能不主动删除。
 - 新增入口默认禁止：合并后如果出现本文件未列出的 UI 入口、设置项、日志或外链，视为 G1 失败，先移除再继续。
@@ -92,7 +122,9 @@ npm run gate:local
 | 门禁 | 检查项 | 通过标准 |
 |---|---|---|
 | G0 | 工作树 | clean，无 `MERGE_HEAD` / `UU` / 冲突标记 |
-| G1 | 本地定制 | 三个设置字段 + 入口清理标记符合预期 |
+| G1 | 本地定制 | 三个设置字段存在；**H1 更新日志入口与 H2 点 Star 入口均未出现**；`settings.feedback` 未出现 |
+| G1-H1 | 更新日志入口 | 设置页无「更新日志」块；`grep -nE "settings\.changelog" client.js` 无输出 |
+| G1-H2 | 点 Star 入口 | 设置页无「点个 Star ⭐」；`grep -nE "settings\.star" client.js` 无输出 |
 | G2 | 上游差异 | 已审阅 diff，冲突有书面取舍 |
 | G3 | 测试 | `check` / `test` / `pack` / `gate:local` 全 exit 0 |
 | G4 | 包内容 | 版本、必需标记、禁止标记、SHA256 全匹配 |
@@ -102,6 +134,7 @@ npm run gate:local
 ## 失败处理
 
 - 任一 `preflight` 检查失败：停止安装，修源码或重新打包，不执行 `remove_bundle`。
+- **G1 命中 H1 或 H2：判验收失败，移除对应入口后从 G1 重跑**；不得因为“测试仍然全绿”而放行。
 - 安装阶段失败：读取 `packageResult.output` 原文，不盲重试；确认是否已部分生效，再按备份回退。
 - `postinstall` 失败：标记为“未完成/状态未知”，不重启、不继续改写；先保存差异。
 - 测试或包门禁失败：不允许打包，更不允许安装。
