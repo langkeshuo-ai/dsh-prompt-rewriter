@@ -5,15 +5,73 @@
 格式遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/)。
 开发期改动写在 `[Unreleased]` 段，发布时改名为 `## [X.Y.Z] - YYYY-MM-DD`；发布记录只列已发布的正式版本。
 
-## [Unreleased]
+## [1.10.2] - 2026-11-28
 
 **中文**
 
-### 移除
+### 修复
 
-- 设置页不再提供指向原仓库的入口：「点个 Star ⭐」、「遇到问题？提 issue ↗」与底部的「更新日志」面板整体删除（含分隔符、箭头、页脚链接与对应样式）。本项目已 fork，这些入口不再适用。
-- 版本号改为纯文本：它原先链到原仓库主页，现在只显示 `vX.Y.Z`。
-- 宿主端同步清理只为更新日志服务的读取逻辑（`readChangelog`、`plainTextItem`），设置接口不再下发 `changelog` 与 `about.url`。
+- 规则集徽标不再挡住润色按钮的点击：徽标的命中区域回到自身大小，鼠标点按钮正常改写草稿，点徽标仍打开规则菜单。
+
+**English**
+
+### Fixed
+
+- The rule-set badge no longer swallows clicks meant for the enhance button: its hit area is back to the chip's own size, so clicking the button rewrites the draft again and clicking the badge still opens the rule menu.
+
+## [1.10.1] - 2026-11-26
+
+**中文**
+
+### 修复
+
+- 带图片或附件的草稿点增强不再失败（新版 Harness 上会报 cannot get property "root" without inject）：插件现在同时兼容新旧两版宿主，图片与附件照常读入。
+- 思考型模型把输出预算花在思考上、接口以「输出上限」报错结束时，现在会按既有阶梯翻倍预算重试，不再一次就失败；模型自带的输出上限也会被正确读取，起始预算不再恒为 2000。
+
+**English**
+
+### Fixed
+
+- Enhancing a draft that carries an image or attachment no longer fails on newer Harness builds (it reported cannot get property "root" without inject): both host generations are supported and attachments are read again.
+- When a reasoning model spent its budget thinking and the provider ended with an output-limit error, the run failed once instead of retrying: it now doubles the budget along the existing ladder, and the model's own output cap is read so the first attempt no longer starts at 2000 tokens.
+
+## [1.10.0] - 2026-11-25
+
+**中文**
+
+### 新增
+
+- 规则集快捷切换：增强按钮旁新增当前规则集的徽标，点徽标、右键按钮或按 Ctrl+J 打开同一个菜单，菜单只切换不编辑，选中立即生效并在输入框上方提示已切到「X」。
+- 规则集快捷键可自定义：设置页「快捷键」组新增一行，可录制或手改组合、恢复默认、取消绑定，并有独立开关（默认开，关闭时保留已录组合）；保存前拦下浏览器或系统保留键、以及与本插件其他快捷键的冲突并点名占用者；默认组合改为 Ctrl+J（旧的 Alt+Shift+R 会被 Windows 输入法切换吃掉），行下附一行 ↑/↓ 与 Enter 的使用提示。
+
+### 变更
+
+- 所有功能默认开启：参考输入框图片、增强快捷键总开关都改为默认打开（原本默认开启的保持不变）；设置页仍可逐项关掉，显式关闭会一直生效。
+
+### 修复
+
+- 规则集快捷键按了没反应：输入框为空时无响应、菜单飘到页面左上角、被宿主的「搜索会话」等组合静默吃掉；现在贴着输入框展开、窗口变窄也不越界，冲突组合在保存时就拒绝。
+- 看不出当前是哪套规则：徽标不再恒显「自」，内置保持旧 / 意 / WB，自定义按规则名取字（英文取前两个字母，不可用时显示「关」）；下拉不再自动加「自定义：」前缀，规则必须填名，菜单高亮跟随当前规则。
+- 装上新版本后设置页仍显示旧版本号、更新日志停在旧内容：这两处改为按文件变化重读。
+
+**English**
+
+### Added
+
+- Quick rule-set switching: a badge beside the enhance button names the active rule set; click the badge, right-click the button, or press Ctrl+J to open the same menu, which only switches sets. A pick applies at once and the composer reports Switched to "X" above it.
+- The rule-set shortcut is now customizable: a new row in the Keyboard shortcut group records or edits the combination, restores the default, or unbinds it, with its own switch (on by default) that keeps the recorded combination when off. Before saving it refuses browser or system reserved keys and clashes with this plugin's other shortcuts, naming the owner; the default is Ctrl+J because the old Alt+Shift+R is swallowed by the Windows input-language switch, and a hint below covers ↑/↓ and Enter.
+
+### Changed
+
+- All features now default to on: reading images in the composer and the enhance-shortcut master switch are on out of the box (the others were already on); every one can still be turned off in Settings, and an explicit off sticks.
+
+### Fixed
+
+- The rule-set shortcut no longer does nothing on an empty composer, no longer sends its menu to the page's top-left corner, and is no longer swallowed by host combinations such as the session search; it now opens against the composer, stays on screen in a narrow window, and refuses conflicting combinations when saving.
+- The badge no longer says 自 for every custom rule: built-ins keep 旧 / 意 / WB, custom rules show initials from their name (two letters for a Latin name, Off when unavailable); the dropdown no longer adds a 自定义: prefix, a rule must be named, and the menu highlight follows the active set.
+- The settings page no longer keeps the previous version number or stale release notes after an update; both are re-read when their files change.
+
+**Fork**：合并上游 v1.10.2——恢复设置页的更新日志面板与项目链接（版本号重新可点、页脚可跳转 releases），保留本地星爆图标、悬停气泡与失败日志。
 
 ## [1.9.0] - 2026-11-22
 

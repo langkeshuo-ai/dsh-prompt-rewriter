@@ -3,129 +3,189 @@
 English | [中文](README.md)
 
 [![npm](https://img.shields.io/npm/v/dsh-prompt-rewriter.svg)](https://www.npmjs.com/package/dsh-prompt-rewriter)
+[![npm downloads](https://img.shields.io/npm/dm/dsh-prompt-rewriter.svg)](https://www.npmjs.com/package/dsh-prompt-rewriter)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-0.2%2B-4b6bfb.svg)](https://github.com/deepseek-ai)
 [![Listed on dsh-plugin.org](https://dsh-plugin.org/badges/listed.svg)](https://dsh-plugin.org/plugins/huaguoxingkong/dsh-prompt-rewriter)
+
 [![Awesome DSH Plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com)
 [![DSH Plugin Hub](https://dshpluginhub.ai/badges/plugins/dsh-prompt-rewriter.svg)](https://dshpluginhub.ai/plugins/dsh-prompt-rewriter)
 [![DeepSeek Harness plugins](https://deepseekharnessplugins.com/api/badge/huaguoxingkong/dsh-prompt-rewriter)](https://deepseekharnessplugins.com/plugins/huaguoxingkong/dsh-prompt-rewriter)
 [![dsh.so risk: low](https://cdn.dsh.so/badge/dsh-prompt-rewriter.svg)](https://www.dsh.so/artifact/dsh-prompt-rewriter/?ref=badge)
 
-Turns the half-formed draft in your composer into a task instruction you can actually run.
-**It rewrites the box, it never sends.** Don't like it? `Ctrl+Z` and you're back.
+[![GitHub stars](https://img.shields.io/github/stars/huaguoxingkong/dsh-prompt-rewriter.svg)](https://github.com/huaguoxingkong/dsh-prompt-rewriter)
+[![GitHub forks](https://img.shields.io/github/forks/huaguoxingkong/dsh-prompt-rewriter.svg)](https://github.com/huaguoxingkong/dsh-prompt-rewriter/forks)
+[![GitHub issues](https://img.shields.io/github/issues/huaguoxingkong/dsh-prompt-rewriter.svg)](https://github.com/huaguoxingkong/dsh-prompt-rewriter/issues)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/huaguoxingkong/dsh-prompt-rewriter/pulls)
+[![last commit](https://img.shields.io/github/last-commit/huaguoxingkong/dsh-prompt-rewriter.svg)](https://github.com/huaguoxingkong/dsh-prompt-rewriter/commits/main)
+[![release](https://img.shields.io/github/v/release/huaguoxingkong/dsh-prompt-rewriter.svg)](https://github.com/huaguoxingkong/dsh-prompt-rewriter/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/huaguoxingkong/dsh-prompt-rewriter/ci.yml?label=CI)](https://github.com/huaguoxingkong/dsh-prompt-rewriter/actions/workflows/ci.yml)
 
-> An unofficial community project, not affiliated with or endorsed by DeepSeek. Artwork attribution is in [NOTICE.md](NOTICE.md).
+Turn the half-formed sentence in your composer into a task brief you can actually run — **in place**. It rewrites the text only: it never sends and never runs anything. Not happy? `Ctrl+Z` puts your draft back.
+
+<p align="center">
+  <img src="docs/images/01-hero-en.gif" alt="Click the whale-tail icon at the right of the composer and the draft becomes a complete prompt" width="820">
+  <br>
+  <sub>Figure 1: click the whale tail and the draft becomes a complete prompt</sub>
+</p>
+
+- **One-click, in place**: the whale-tail button at the right of the composer fills in the goal, the format and the boundaries, then puts the result back in the composer.
+- **Three ways into the rule menu**: the button badge, a right-click on the button, or `Ctrl+J` — all open the same switcher.
+- **Undoable, with controls for context**: the button turns into an undo arrow when done; conversation, images and attachments each have their own switch.
+
+```sh
+dsh plugin --profile desktop add dsh-prompt-rewriter
+```
+
+**Contents**: [Quick start](#quick-start) · [Who it is for](#who-it-is-for) · [Usage](#usage) · [Shortcuts](#shortcuts) · [Settings](#settings) · [Configuration](#configuration) · [How it works](#how-it-works) · [FAQ](#faq)
 
 ---
 
-![Click the whale-tail icon on the right of the composer and the draft becomes a complete prompt in place](https://cdn.jsdelivr.net/npm/dsh-prompt-rewriter/docs/images/01-hero-en.gif)
+## Quick start
 
-## What it fills in for you
+1. **Install**: run this in a terminal, replacing `desktop` with the profile you actually use.
+   ```sh
+   dsh plugin --profile desktop add dsh-prompt-rewriter
+   ```
+2. **Restart Harness once**: required on first install. Afterwards a `client.js` change only needs a page refresh; `index.js` or a rule-file change still needs a restart.
+3. **Try it**: type a short draft in the composer and click the whale tail at the right. Not happy? Press `Ctrl+Z` or click the undo arrow.
 
-A one-line draft is missing **goal, format, and boundaries**. The model can only guess — guess wrong and you spend another round rewording. This button puts those three things back into the sentence you already wrote:
+Requires DeepSeek Harness (desktop or Web) and `node >= 22`. The settings live under `Settings → Prompt Enhance`.
 
-| What changed | Your draft | What goes back in the box |
-|---|---|---|
-| Original wording | *help me write a scraper for Douban movies* | the same sentence |
-| Goal added | | scrape **Top 250** titles, **ratings and links** |
-| Format added | | output a **CSV file** |
-| Boundaries added | | respect robots.txt, **wait at least 2s between requests**, back off on rate limits **instead of circumventing them** |
+**Other ways to install**
 
-The third column is not something you wrote. It read your sentence and filled it in. **And it stays editable** — it lands in the composer, not somewhere else.
+- From source: `dsh plugin --profile web add github:huaguoxingkong/dsh-prompt-rewriter`. It runs the build step and may ask for permission the first time.
+- From a Release zip: download it from [Releases](https://github.com/huaguoxingkong/dsh-prompt-rewriter/releases), unzip, then `npm install && dsh plugin --profile web add .`.
 
-Two more points worth stating: **the rewrite never contains a question back** (if the model slips one into the rewrite, the question is dropped and the rewrite kept; if the whole reply is a question, it re-runs on the legacy rules and otherwise keeps your draft); and **the rule set is switchable** (Legacy / Intent-first / WorkBuddy, changed in settings, with the button and the steps unchanged).
+---
 
-## How to use it
+## Who it is for
 
-1. Type any draft in the composer — shorter is fine.
-2. Click the **whale-tail icon** in the right-hand control group of the composer (a small blue dot means it will use conversation context). It shares that group with the model picker and send button, and other plugins may add controls between them. It isn't there when the box is empty.
-3. A moment later — how long depends on the chosen model — the draft is replaced with the rewritten prompt.
-4. Not what you wanted? `Ctrl+Z`, or click the undo arrow the button turned into.
+**It fits**
 
-Changed your mind mid-flight? Click again to cancel. The draft stays exactly as it was — no half-finished text left behind.
+- People who often throw a one-line request at an AI and get a follow-up question or a wrong turn.
+- People writing code, copy or data tasks who want the downstream AI to get the goal, input, output and boundaries in one pass.
+- People who want to edit the rewritten text themselves, undo it in one step, and control conversation / images / attachments separately.
 
-How hard it rewrites is the *Enhancement rule set* in settings: **Legacy** (default) behaves like 1.7.1, **Intent-first** fills in more, **WorkBuddy** uses its original prompt. Switching rules changes neither the button nor the steps.
+**It does not fit**
 
-### For faster results, pick a stable model
+- People who only want to chat and do not need a rigorous draft.
+- People who need the plugin to execute the task or send the message — it only rewrites the composer.
+- People who want a multi-round clarification — it does not ask questions, it fills in the gaps.
 
-An enhancement is a real model call, and **how fast the result comes back depends mostly on the model you have selected**.
+---
 
-If it feels slow, switch the session to a model that is more stable and responds faster — the same draft can take a few seconds on one model and well over ten on another. The button does not favour any particular model; it uses whichever one you picked.
+## What it is
 
-> Want a fixed model just for enhancement, without affecting normal chat? Open `Settings → Prompt Enhance` and turn on **Use a fixed model**.
+A one-line draft is missing the **goal, the format and the boundaries**. The model has to guess, and a wrong guess costs you another round. This button adds those three to the sentence you already wrote:
 
-### You can navigate away mid-rewrite
+**You wrote**
 
-Once you've clicked, you don't have to sit and wait. **Switch to another session and the task keeps running.**
+> Write a scraper for Douban movies
 
-Come back and the result is already in the composer; if it hasn't finished, the button is still the spinning tail. Two sessions can each run their own rewrite without interfering.
+**What goes back in the composer**
 
-### When the composer has attachments or links
+> Write a scraper for the Douban movie Top250 with names, ratings and links, output as a CSV file; follow robots.txt, wait at least 2 seconds between requests, and slow down instead of bypassing anti-scraping measures.
 
-Attachments and links are things you already said — the rewrite only touches the sentence beside them.
+You can edit the added text at any time because it sits in the composer. The rewritten result **never contains a question**: if the model slips one in, the question is dropped and the rewrite is kept; if the whole answer is a question, the plugin retries with the legacy rule set and otherwise keeps your draft.
 
-- Attachment references and link chips stay in place when the rewritten text lands in the composer.
-- Undo restores only the words you typed; your attachments are not swept away with it.
-- **Attachment content** is read only while *Reference attachment content* is on: at most 2 non-image attachments of 5 MiB each, and text-like files contribute the first 6,000 characters. With it off, only up to 8 file names are used as context.
-- What goes into the prompt is the **readable file name**, not the full `@D:\...` path, and a link keeps only its host name. Your local directory layout never travels with the prompt.
+The rule set can be switched (Legacy / Intent-first / WorkBuddy) without changing the button or the steps.
 
-### Keyboard shortcut (off by default)
+---
 
-Turn it on at **Settings → Prompt Enhance → Shortcut**. Desktop uses `Ctrl+E` (`Cmd+E` on macOS); the browser uses `Ctrl+Alt+E` (`Cmd+Alt+E`).
+## Usage
 
-- Press once to enhance; press again while it runs to pause. It acts on the composer of the current conversation.
-- **Same as clicking the icon** — the shortcut runs the icon's own click handler, including its undo state, so the two paths cannot drift. Restoring a draft stays on the button or `Ctrl+Z`.
-- Click the shown combination to record your own; `Esc` cancels. **Reset** restores the default in one click.
-- Already taken by another command? The row names the command it collides with, the combination is not applied, and your previous binding stays.
-- Registered through Harness's shortcut service, so it persists across restarts.
+1. Write a draft in the composer — any length works.
+2. Click the **whale-tail icon** in the control row at the right of the composer (a blue dot at its lower-right means it will read the conversation). It is hidden while the composer is empty.
+3. After a moment the draft is replaced by the rewritten prompt; how long it takes depends on the model.
+4. Not happy? Press `Ctrl+Z` or click the undo arrow. To abandon a run, click the button again: the task is cancelled and the draft stays as it was.
 
-### The four button states
+- **For faster results**: an enhancement is a real model call; a faster model is often the difference between a few seconds and ten-plus seconds. To pin a model to enhancement only, open `Settings → Prompt Enhance` and turn on “Which model rewrites”.
+- **You can switch away while it runs**: the task keeps running in the background and writes the result back when you return; two sessions can each run one independently.
+- **With attachments or links in the composer**: attachments and links count as “what you already said”; the rewrite only touches the sentence next to them, and the references and link chips stay intact.
 
-![Button states: idle, rewriting, done and undoable, failed and retryable](https://cdn.jsdelivr.net/npm/dsh-prompt-rewriter/docs/images/02-button-states-en.gif)
+---
+
+## Shortcuts
+
+Two keys, two jobs: the enhance key triggers a rewrite, the rule-set key opens the switcher. Both are editable and both can be switched off on their own.
+
+**Enhance shortcut (on by default)**: `Ctrl+E` on desktop (`Cmd+E` on macOS), `Ctrl+Alt+E` in the browser (`Cmd+Alt+E`). Press once to enhance, press again while it runs to pause; it acts on the composer of the current session.
+
+Under `Settings → Prompt Enhance → Shortcuts` you can change the combination or turn the switch off. Click the current combo to record a new one, `Esc` cancels, **Restore default** puts it back; a combination already taken by another command is refused with the name of that command.
+
+**Rule-set shortcut (`Ctrl+J` by default, on by default)**: press it to open the rule picker; `↑` / `↓` move the highlight, `Enter` applies, `Esc` closes without changing.
+
+<p align="center">
+  <img src="docs/images/05-rule-menu-en.gif" alt="Press Ctrl+J to open the rule picker, ↑↓ to move, Enter to apply" width="820">
+  <br>
+  <sub>Figure 2: Ctrl+J opens the rule picker; ↑↓ moves, Enter applies</sub>
+</p>
+
+- **It works on an empty composer**: the menu opens against the composer and stays on screen when the window narrows; the highlight and the radio dot both point at the rule set in effect, not at the first row.
+- The rule-set row in the Shortcuts group can record or type a combination, and supports **Restore default** and **Unbind**.
+- The rule-set key has **its own switch**: turning it off keeps the combination and turning it back on restores it; with the master shortcut switch off, neither key works.
+- Combinations are validated before saving: browser or system reserved keys (e.g. `Ctrl+T`) are refused, and keys already taken by the host (e.g. `Ctrl+Alt+K` for session search) are refused with the owner named.
+
+**Rule-set badge**: sits at the upper-right of the enhance button and shows the active rule set.
+
+<p align="center">
+  <img src="docs/images/06-badge-en.png" alt="The five badge states: L, I, WB, EN, Off" width="820">
+  <br>
+  <sub>Figure 3: the five badge states — L, I, WB, EN, Off</sub>
+</p>
+
+- The three built-ins show **L / I / WB** in the English UI (旧 / 意 / WB in Chinese).
+- A custom rule is shortened from its name: the first character in Chinese, the first two characters for English or digits (`English` → `EN`, `123` → `12`).
+- When the selected rule is unavailable (disabled or deleted), the badge shows `Off` (关 in Chinese).
+
+**Shortcut settings**: the Shortcuts group of the settings page keeps both keys together; each row has a switch, the current combination and a restore-default action (the rule-set row also has Unbind), plus a usage hint under the rule-set row.
+
+<p align="center">
+  <img src="docs/images/07-shortcut-row-en.png" alt="The Shortcuts group in settings: enhance key, rule-set key, separate switches and a hint" width="620">
+  <br>
+  <sub>Figure 4: the Shortcuts group — a switch, a combination and Restore default per key</sub>
+</p>
+
+---
+
+## Button states
+
+<p align="center">
+  <img src="docs/images/02-button-states-en.png" alt="Button states: idle, rewriting, done with undo, failed with retry" width="820">
+  <br>
+  <sub>Figure 5: the four button states — idle, rewriting, done with undo, failed with retry</sub>
+</p>
 
 | State | What you see | What it means |
 |---|---|---|
-| Idle | static whale tail | ready to click |
-| Rewriting | the tail spins fast | running; click again to cancel |
-| Done | turns into an undo arrow | one click back, or `Ctrl+Z` |
-| Failed | red retry icon + reason | the reason sits right next to it — no log hunting |
+| Idle | a still whale tail | ready to click |
+| Rewriting | the tail spinning fast | running; click again to cancel |
+| Done | an undo arrow | one click to restore, or press `Ctrl+Z` |
+| Failed | a red retry icon + reason | the reason sits next to the button, no log hunting |
 
-## Three things worth not confusing
-
-### 1. Whether it reads the conversation
-
-![Empty session vs. existing conversation: the small dot in the corner is the marker](https://cdn.jsdelivr.net/npm/dsh-prompt-rewriter/docs/images/03-context-modes-en.png)
-
-The **small dot in the button's lower-right corner** is the whole difference:
-
-- **No dot**: it sees only your current draft.
-- **Dot**: it also reads earlier turns, so it knows what you already confirmed and already ruled out. The rewrite lands closer to what you actually want this time.
-
-The dot describes **what will happen if you click now**, not what happened last time. That is why it hides while a run is in flight, comes back after a failure, and disappears once the button turns into an undo arrow — clicking then restores your draft, which has nothing to do with enhancement.
-
-Conversation context costs tokens. If long chats feel slow or expensive, turn off *Reference the conversation* in settings and the dot disappears.
-
-### 2. Whether it reads images
-
-Only images **currently sitting in the composer** — **never images from earlier messages**. That line is deliberate: old pasted screenshots are slow to process and easy to misread, so they are excluded.
-
-### 3. Whether it reads attachments
-
-Only **non-image attachments currently in the composer** — attachments from earlier turns are never read. The cap is **2 files per run, 5 MiB each**; text-like files send at most the first 6,000 characters as a preview. With *Reference attachment content* off, it sends up to 8 file names and no content.
+---
 
 ## Settings
 
-`Settings → Prompt Enhance`. Five switches and two selectors (model, rule set), plus a **custom rules** entry inside the rule-set dropdown, affecting **only this button, never normal sending**.
+<p align="center">
+  <img src="docs/images/04-settings-en.png" alt="Settings: rules, references and shortcuts" width="820">
+  <br>
+  <sub>Figure 6: the settings page — rules, references and shortcuts</sub>
+</p>
 
 The settings page no longer shows upstream repository links; the old screenshot has been removed from the package so it cannot document the retired UI.
+The entry is `Settings → Prompt Enhance`. Six switches and two pickers (model, rule set); the rule-set picker also holds the “Custom rules” entry — **it only affects this button, never normal sending**.
 
 | Option | Default | What turning it on does |
 |---|---|---|
-| Use a fixed model | Off | Off: follow the model of the current conversation. On: always use the model picked below. |
-| Enhancement rule set | **Legacy (stable)** | Three choices: **Legacy** ships the 1.7.1 playbook verbatim (15 rows, 10 of them rules; about 1.2–3× the draft); **intent-first** works out what the user actually wants, then writes it out more clearly and more completely (the six dimensions are covered wherever the task needs them: goal / inputs / scope / method / output / quality bar; where the draft is silent the executor is told to decide and state its assumption; a sparse draft usually grows to 2–5× its length, never beyond 5×); **WorkBuddy** uses its shipped prompt verbatim (analyse objective, ambiguity, clarity and missing context, then rewrite against its seven principles; the cap is around 800 characters and this set has no verbatim-fact clause, so long drafts get compressed). |None of them answer the request itself; legacy and intent-first explicitly forbid asking the user, and any question WorkBuddy returns is dropped by the plugin. |
-| Reference the conversation | **On** | Read earlier turns. More accurate, but extra tokens and slower on long chats. |
-| Reference composer images | Off | Images in the composer take part. Earlier messages' images are never read. |
-| Reference attachment contents | **On** | On: reads up to 2 non-image files from the composer, up to 5 MiB each; text files send a preview capped at 6,000 characters. Off: file contents are not read or sent; up to 8 filenames may be included as context. |
-| Shortcut | Off | Lets the keyboard trigger a rewrite. Off by default, so no global key fires unasked. |
+| Which model rewrites | Off | Off: follow the current conversation's model. On: pin the model chosen in the picker. |
+| Rule set | **Legacy (stable)** | One of Legacy / Intent-first / WorkBuddy; differences below. |
+| Read the earlier conversation | **On** | Reads what came before. More accurate, but more tokens and slower on long chats. |
+| Read images in the composer | **On** | Images in the composer take part. Images from earlier messages are never read. |
+| Read attachment content | **On** | On: up to 2 non-image attachments, 5 MiB each, text files send a 6000-character preview. Off: only up to 8 file names. |
+| Enhance shortcut | **On** | Enables the keyboard shortcut; on by default, can be turned off or rebound here. |
+| Rule-set shortcut | **On** | Press `Ctrl+J` to switch rule sets; turning it off keeps the combination and turning it back on restores it. |
 
 - The model dropdown lists **the providers and models you actually have** — you can't type in one that doesn't exist.
 - Turning the model switch off does not clear your selection; flipping it back on shows the same choice.
@@ -134,51 +194,39 @@ The settings page no longer shows upstream repository links; the old screenshot 
 - The **current version** sits in the top-right of the settings page as plain text (it is no longer a link). Check it before reporting a problem — it makes the issue much easier to pin down.
 - **Custom rules**: pick "Custom: <name>" in the rule-set dropdown to use one. "＋ Add rule" opens two fields — a **meta prompt** on top (one click to copy; when the clipboard is unavailable the field is selected for you and the hint says to press Ctrl+C) and a paste box below. Send the meta prompt to your own AI; it returns a rule set built from your habits, preferences and memory. Paste the body back, give it a name and save. Up to 10 rules, 4000 characters each. Every entry can be **disabled or enabled**; disabling or deleting the rule in use switches the selection back to **Legacy** in the same save, so a dead selection is never left behind (a hand-edited config that disables the rule in use is refused, and the run time falls back to Legacy as well).
 - This build is a fork of the project, so the settings page carries no entry points back to the upstream repository: no Star link, no issue link, and no changelog panel.
+**The three rule sets**
 
-## Install
+- **Legacy (stable)**: uses the 1.7.1 rule text verbatim (15 lines, 10 rules), about 1.2–3× the original.
+- **Intent-first**: infers what you are really asking for, then fills in six dimensions (goal / input / scope / method / output / quality bar); what the draft leaves out is left to the executor, which must declare its assumptions. Sparse drafts usually grow 2–5×, capped at 5×.
+- **WorkBuddy**: uses the shipped prompt verbatim (analyse the goal, ambiguity, clarity and missing context, then rewrite under seven principles); around 800 characters, so long drafts get compressed.
+- None of them answers the request itself; Legacy and Intent-first explicitly forbid questions, and WorkBuddy only forbids “answering the question” — if it returns a question, the plugin drops it.
 
-DeepSeek Harness, `node >= 22`. **Restart Harness after installing** — this plugin has no HMR.
+**Other behaviour**
 
-### From npm (recommended)
+- The model picker lists the providers and models **you actually own**; it cannot hold a model that does not exist, and turning the switch off keeps the choice.
+- Images still uploading, or over the attachment service limit, are skipped; the status area tells you how many were left out instead of failing the whole rewrite.
+- The top-right of the settings page shows the **current version** and links to the project home; “Changelog” at the bottom folds by release and reads the bundled `CHANGELOG.md` offline.
 
-```sh
-dsh plugin --profile web add dsh-prompt-rewriter      # web build
-dsh plugin --profile desktop add dsh-prompt-rewriter  # desktop app
-```
+**Custom rules**: pick "Custom: <name>" in the rule-set dropdown to use one. "＋ Add rule" opens two fields — a **meta prompt** on top (one click to copy; when the clipboard is unavailable the field is selected for you and the hint says to press Ctrl+C) and a paste box below. Send the meta prompt to your own AI; it returns a rule set built from your habits, preferences and memory. Paste the body back, give it a name and save. Up to 10 rules, 4000 characters each. Every entry can be **disabled or enabled**; disabling or deleting the rule in use switches the selection back to **Legacy** in the same save, so a dead selection is never left behind.
 
-Use the profile you actually run. The plugin is a web-platform client plugin, so it works in either.
+### What it reads and what it does not
 
-### From GitHub source
+<p align="center">
+  <img src="docs/images/03-context-modes-en.png" alt="Empty session vs existing conversation: the small dot at the icon's lower-right" width="820">
+  <br>
+  <sub>Figure 7: an empty session reads the draft only; with a conversation a blue dot appears</sub>
+</p>
 
-```sh
-dsh plugin --profile web add github:huaguoxingkong/dsh-prompt-rewriter
-```
+- **Conversation**: a small blue dot at the button's lower-right means it will read what was said earlier; without the dot it reads the current draft only. The dot describes **what clicking now would do**, so it hides while running, comes back after a failure and disappears when the button shows the undo arrow.
+- **Images**: only images **in the current composer**; images in earlier messages are never read — old screenshots are slow and easy to misread, and that boundary is deliberate.
+- **Attachments**: only non-image files **in the current composer**; attachments uploaded earlier are not read. At most 2 files, 5 MiB each, and text files only send a 6000-character preview; with the switch off, only up to 8 file names are sent.
+- What reaches the prompt is the **readable file name**, not a full path such as `@D:\...`; links keep only the domain. Your local directory layout is never copied out.
 
-Installing from source runs a build step and may ask you to approve it. Grant that only to packages you trust.
-
-### From a release zip
-
-Download the zip from [Releases](https://github.com/huaguoxingkong/dsh-prompt-rewriter/releases), unzip, then `npm install && dsh plugin --profile web add .`.
-
-## FAQ
-
-**Clicked it and nothing happened.** The composer is empty, or *Use a fixed model* is on with no model picked. If you used the shortcut instead, check that the Shortcut switch is on and that no conflict is reported.
-
-**"No credentials configured for the current model."** That model has no key set. Switch models, or pin one that works in settings.
-
-**Can I undo the whole rewrite?** One `Ctrl+Z`. It's an ordinary edit step in the composer.
-
-**Do my attachments survive a rewrite?** Yes. Attachment references and links stay as they were; only the text is replaced.
-
-**Does it change messages I already sent?** No. It only edits the draft, and it never sends.
-
-**Will it ask me a question back?** Not in the result. None of the three rule sets answers the request itself; Legacy and Intent-first forbid asking outright, and WorkBuddy's own text only forbids answering it — so any question it does emit is dropped by the plugin. If the whole reply is a question it re-runs on the legacy rules, and failing that keeps your draft.
-
-**Do my attachments get sent?** Only with *Reference attachment content* on: at most 2 non-image attachments from the composer, 5 MiB each, and text-like files send the first 6,000 characters only. Turn it off and only the file names go out.
+---
 
 ## Configuration
 
-Every `config` key on the profile plugin line is optional. The first nine are managed by the settings page; the last seven are operational ceilings and are not exposed in the UI.
+Every key under the plugin's profile entry is optional. The first eleven are managed by the settings page; the last seven are operational caps and are not exposed in the UI:
 
 ```yaml
 - id: dsh-prompt-rewriter
@@ -188,81 +236,114 @@ Every `config` key on the profile plugin line is optional. The first nine are ma
     useCustomModel: false      # pin enhanceProvider/enhanceModel
     enhanceProvider: ""        # empty = follow the session model
     enhanceModel: ""
-    ruleSet: legacy            # enhancement rule set: legacy / intent-first / workbuddy
-    customRules: "[]"          # user rules as a JSON array string: max 10, 4000 chars each
-    referenceImages: false     # read composer images
-    referenceFiles: true       # read composer file contents
-    referenceContext: true     # read earlier turns
-    shortcutEnabled: false     # keyboard shortcut (off by default)
+    ruleSet: legacy            # legacy / intent-first / workbuddy
+    customRules: "[]"          # custom rules (JSON array text): at most 10, 4000 chars each
+    referenceImages: true      # read images in the composer (on by default)
+    referenceFiles: true       # read attachment content in the composer (on by default)
+    referenceContext: true     # read the earlier conversation (on by default)
+    shortcutEnabled: true      # master switch for the enhance shortcut (on by default)
+    ruleShortcut: "Ctrl+J"     # rule-set shortcut (empty = unbound)
+    ruleShortcutEnabled: true  # separate switch for the rule-set shortcut (on by default)
 
-    # operational ceilings (not exposed in the UI)
+    # operational caps (not shown in the settings page)
     maxDraftChars: 8000        # draft length cap
     maxOutputChars: 12000      # output length cap
-    maxOutputTokens: 2000      # output tokens per request
+    maxOutputTokens: 2000      # per-request output token cap
     timeoutMs: 90000           # end-to-end timeout
     historyTokenBudget: 6000   # token budget for injected history
-    historyMaxMessages: 24     # max history messages
-    historyMessageChars: 4000  # per-message character cap
+    historyMaxMessages: 24     # how many history messages at most
+    historyMessageChars: 4000  # character cap per history message
 ```
+
+---
 
 ## How it works
 
-| Half | File | Responsibility |
-|---|---|---|
-| Host | `index.js` | Registers `POST /api/prompt-enhance` (rewrite) and `GET/POST /api/prompt-enhance/settings`, through `ctx.connection.fetch` so it inherits Harness auth and origin checks. Reads the session projection for the current model, picks the rule set from settings (`legacy-rules.mjs` / `intent-first-rules.mjs` / `workbuddy-rules.mjs`), turns composer attachments into reference material, then generates via `ctx.llm`. |
-| Client | `client.js` | Renders the button at `conversation.input.right` and the settings page at `settings.section`. Replaces the draft in place via `inputActions.insertText`. |
+- **Host (`index.js`)**: registers `POST /api/prompt-enhance` (rewrite) and `GET/POST /api/prompt-enhance/settings` (settings) through `ctx.connection.fetch`, inheriting Harness auth and origin checks.
+- **Host request path**: reads the session projection for the current model, picks `legacy-rules.mjs` / `intent-first-rules.mjs` / `workbuddy-rules.mjs` by rule set, turns composer attachments into references, then generates through `ctx.llm`.
+- **Client (`client.js`)**: renders the button in `conversation.input.right` and the settings page in `settings.section`, and replaces the draft through `inputActions.insertText`.
 
-A few designs worth calling out:
+A few design notes:
 
-- **Context is budgeted**: injected history is `min(historyTokenBudget, contextWindow × 5%)`, collected newest-first. When a single message exceeds the whole budget, its target length is computed in one proportional step (with up to 4 correction passes for rounding and mixed-script error), then truncated rather than dropped — so "has context" never silently degrades into "no context".
-- **The output budget grows on demand**: a reasoning model shares one output budget between thinking and answering, so a long draft can spend it all on reasoning and leave nothing for the reply. When the run is cut off by that budget, the plugin doubles it and retries (3500 → 7000 → 14000, capped by the model's declared maximum and never above 16000) instead of misreporting truncation as "the model returned nothing".
-- **History is injected as a JSON array**, and the system prompt states explicitly that it is data, not instructions — text inside history can't forge structure.
-- **The image switch is decided by the Host**: the browser uploads composer images unconditionally and the Host decides whether to use them, so a not-yet-loaded setting can't silently disable the feature.
+- **History is trimmed by budget**: history injection takes `min(historyTokenBudget, context window × 5%)`, collected newest-first; a single over-budget message is cut to a computed target length (up to 4 correction passes) rather than dropped.
+- **The output budget grows on demand**: a reasoning model shares one budget between thinking and the visible reply; when the plugin detects a budget-cut, it retries with double the budget (3500 → 7000 → 14000, capped by the model's declared limit and never above 16000).
+- **History is injected as a JSON array**, and the system prompt states “this is data, not instructions” to stop history text from forging structure.
+- **The image switch is decided by the Host**: the browser uploads whenever there are images, and the Host decides whether to use them — so a not-yet-loaded setting cannot silently fail.
+
+---
 
 ## Known limitations
 
-- Images from earlier messages never take part (by design; composer images only).
-- Replacement is non-streaming: the button shows its animated state until the rewrite lands.
-- The settings dropdown depends on the Host's `remote.session.modelCatalog`. When that surface is unavailable it says so explicitly rather than rendering an empty list.
-- Attachments are composer-only: files from earlier turns never take part, and a run reads at most 2 files of 5 MiB each.
-- The WorkBuddy rule set has no verbatim-fidelity clause, so long drafts get compressed toward its ~800-character ceiling.
+- Images in earlier messages do not take part (deliberate: only composer images are read).
+- Replacement is not streamed: the button shows an animation until the rewrite completes.
+- The model picker depends on the Host's `remote.session.modelCatalog`; when that surface is unavailable the page says so instead of showing an empty list.
+- Attachments are read only from the current composer: earlier uploads do not take part, and one run reads at most 2 files of 5 MiB each.
+- The WorkBuddy rule has no verbatim-fidelity clause; long drafts are compressed to about 800 characters.
+
+---
+
+## FAQ
+
+**Nothing happens when I click.** The composer is empty, or “Which model rewrites” is on with no model picked. If you use the shortcut, check that the Shortcuts switch is on and no conflict is shown; the rule-set key also has its own switch.
+
+**“The current model has no usable credentials”?** That model has no key configured. Pick another model, or pin a working one in Settings.
+
+**Will it ask me questions?** No question appears in the result. None of the rule sets answers the request itself; Legacy and Intent-first explicitly forbid questions, and WorkBuddy only forbids “answering the question” — if it returns a question the plugin drops it, retries with Legacy when the whole answer is a question, and otherwise keeps your draft.
+
+**Do my attachments get sent out?** Only when “Read attachment content” is on: up to 2 non-image attachments from the current composer, 5 MiB each, text files send a 6000-character preview. With it off, only file names are sent.
+
+---
 
 ## Development
 
-The plugin has a Host half and a Client half. The Host depends only on host services such as `ctx.connection`, `ctx.llm` and `ctx.settings`; the Client registers slot components through `window.__ModuleLoader__`. **The two halves load differently, so they are verified differently**:
+The plugin is split into Host and Client: the Host only uses host services such as `ctx.connection`, `ctx.llm` and `ctx.settings`; the Client registers slot components through `window.__ModuleLoader__`. **The two halves load differently, so they are verified differently**:
 
-| What changed | How it takes effect | Host restart |
-| --- | --- | --- |
-| `client.js` (button, interaction, wording, styles) | Client HMR polls each front-end bundle every 500 ms and pushes the change over `/plugins/events`; the open window swaps that plugin entry in place | Not needed; refreshing the window is only a fallback |
-| `index.js`, `*-rules.mjs` (enhancement route, prompt rules, settings storage) | Imported once when the Host starts | Required |
+- **`client.js` (button, interaction, copy, styles)**: client HMR polls the front-end bundle every 500ms, pushes changes over `/plugins/events` and swaps the plugin entry in place; no host restart is needed, and a page refresh is only a fallback.
+- **`index.js`, `*-rules.mjs` (enhance endpoint, prompt rules, settings storage)**: imported once at host startup; a change needs a restart.
 
-Client HMR comes from `@deepseek-ai/dsh-client-hmr`, which the Web composition always mounts. It is not the Host's `hmr`: this machine's profile sets the Host `hmr` to `disabled: true` (see the note in `cordis.patch.yml`), so Host **code** is not hot-reloaded. Settings changed in the UI still take effect immediately (they go through the settings service, not file watching); editing `cordis.patch.yml` by hand is what needs a restart.
+Client HMR comes from `@deepseek-ai/dsh-client-hmr` and is always mounted in the Web composition; it is a different mechanism from the host-side `hmr`, which this profile sets to `disabled: true`, so host **code** has no hot reload.
 
-**Unit tests are not published in the npm package.** The repo carries the full `tests/` tree and `scripts/gate.mjs`, but they depend on the host's private `@deepseek-ai/schemastery`, a copy of the host's React, and this machine's profile layout, so a fresh clone cannot run them as-is — they stay in the repo and out of the tarball. Every release runs them locally first.
+Settings changed in the settings page still apply immediately (they go through the settings service, not file watching); only hand-editing `cordis.patch.yml` needs a restart.
+
+**Unit tests are not published with the npm package.** The repository has the full `tests/` and `scripts/gate.mjs`, but they depend on the host's private `@deepseek-ai/schemastery`, a host React copy and this machine's profile layout, so a fresh clone cannot run them.
+
+They stay in the repository and are not packed; run them locally before a release, and only then publish.
 
 ```sh
-node --check index.js            # syntax
-node --check client.js
-node scripts/gate.mjs            # rule/shape gate (required before release)
-npm pack --dry-run               # inspect what would ship
+npm run check                    # index.js / client.js syntax
+npm test                         # all tests/
+node scripts/gate.mjs            # rules and shape gate (run before publishing)
+npm pack --dry-run               # inspect the published contents
 ```
 
-## Acknowledgements
+---
 
-Bug reports and fix suggestions count as contributions; per-release credit lives in the matching [CHANGELOG.md](CHANGELOG.md) entry, and this section keeps the standing list and back-filled credit.
+## Contributing, security and versioning
 
-- [@YuvuShine](https://github.com/YuvuShine): reported #8 (button vanishing with a command chip, deferred result, chip rewritten as plain text) with repro steps, root-cause analysis and a fix — adopted in 1.8.4.
-- [@moyuboy](https://github.com/moyuboy): reported #4 (a same-slot control covering the button by ~4px) with root-cause analysis and four fix options — adopted in 1.8.3.
-- [@xutiannuo](https://github.com/xutiannuo): reported #2 (400 MissingSessionID on the OpenCode channel) with a three-line fix — adopted in 1.7.1.
+- Sending code, reporting issues and the local verification steps are in [CONTRIBUTING.md](CONTRIBUTING.md).
+- Everyone taking part in issues, discussions and pull requests follows the [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), enforced by the maintainer.
+- How to report a security problem privately is in [SECURITY.md](SECURITY.md).
+- How versions are chosen, how pre-releases are marked and how features are deprecated is in [VERSIONING.md](VERSIONING.md).
+- Who counts as a contributor: [AUTHORS](AUTHORS) lists authors and maintainers; the “Thanks” section below lists people who reported a problem together with a reproducible cause and an adoptable fix; the full criteria are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+### Thanks
+
+Issue reports and suggestions count as contributions too; each release credits them in its [CHANGELOG.md](CHANGELOG.md) entry, while this section keeps the long-term list and earlier releases.
+
+- [@YuvuShine](https://github.com/YuvuShine): reported #8 (the enhance button vanished when a command block was present, the result was delayed, and the command block got rewritten), with reproduction steps, the root cause and a fix — adopted in 1.8.4.
+- [@moyuboy](https://github.com/moyuboy): reported #4 (a control in the same slot covered the button by about 4px), with the root cause and four possible fixes — adopted in 1.8.3.
+- [@xutiannuo](https://github.com/xutiannuo): reported #2 (the OpenCode provider returned 400 MissingSessionID), with a three-line fix — adopted in 1.7.1.
+
+---
 
 ## License
 
-Code is MIT — see [LICENSE](LICENSE). Embedded artwork falls into two classes:
+The code is MIT; see [LICENSE](LICENSE). Bundled assets fall into three groups:
 
-| Asset | License | Inside the MIT grant? |
+| Asset | License | Inside MIT? |
 |---|---|---|
-| Plugin code | MIT | yes |
-| Whale-tail 36-frame outline (from `dsh-status-rotator` v0.38.0 by 01Virex) | **MIT**, verified upstream (all 36 frames compared) | yes, copyright notice retained |
-| DeepSeek "big fat fish" brand mark (from `dsh-web-frontend`) | **no license found** in the source package | **no**, explicitly excluded in LICENSE |
+| Plugin code | MIT | Yes |
+| The 36-frame whale-tail outline (from `dsh-status-rotator` v0.38.0, by 01Virex) | **MIT**, verified upstream | Yes, with its copyright notice kept |
+| The DeepSeek “big fat fish” brand mark (from `dsh-web-frontend`) | no license found | **No, not covered by MIT** |
 
-Unofficial community project, not affiliated with or endorsed by DeepSeek. Full attribution and verification notes are in [NOTICE.md](NOTICE.md).
+The third-party notices in NOTICE must stay with the distribution; see [NOTICE.md](NOTICE.md).

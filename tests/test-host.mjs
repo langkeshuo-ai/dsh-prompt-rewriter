@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 // Resolved from this file, not from the shell: the suite must run from any cwd.
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -40,6 +41,8 @@ await test('Config declares only the user preferences', async () => {
 		'referenceFiles',
 		'referenceImages',
 		'ruleSet',
+		'ruleShortcut',
+		'ruleShortcutEnabled',
 		'shortcutEnabled',
 		'useCustomModel',
 	]);
@@ -62,10 +65,12 @@ function fakeLlm({
 	textSequence = null,
 	reasoningParts = [],
 	finish = { kind: 'stop' },
+	finishSequence = null,
 	throws = null,
 	providers = [{ id: 'p1', name: 'P1' }],
 	contextWindow = undefined,
 	declaredOutput = undefined,
+	defaultMaxTokens = undefined,
 	calls = [],
 } = {}) {
 	return {
@@ -74,6 +79,7 @@ function fakeLlm({
 		resolveModelInfo: async () => ({
 			...(contextWindow === undefined ? {} : { context: { contextWindow } }),
 			...(declaredOutput === undefined ? {} : { limits: { maxOutputTokens: declaredOutput } }),
+			...(defaultMaxTokens === undefined ? {} : { defaultMaxTokens }),
 		}),
 		prepareCall: async (config) => {
 			if (throws) throw throws;
@@ -97,7 +103,12 @@ function fakeLlm({
 					// thinks before answering emits these before any text.
 					for (const part of reasoningParts) yield { type: 'reasoning-delta', index: 0, text: part };
 					for (const part of parts) yield { type: 'text-delta', index: 0, text: part };
-					yield { type: 'finish', reason: finish };
+					// finishSequence answers call N with entry N, so a retry can end
+					// differently from the attempt that ran out of budget.
+					const reason = finishSequence === null
+						? finish
+						: finishSequence[Math.min(calls.length - 1, finishSequence.length - 1)];
+					yield { type: 'finish', reason };
 				},
 			};
 		},
@@ -955,14 +966,33 @@ await test('settings GET returns the defaults', async () => {
 		enhanceModel: '',
 		useCustomModel: false,
 		referenceFiles: true,
-		referenceImages: false,
+		referenceImages: true,
 		referenceContext: true,
-		shortcutEnabled: false,
+		shortcutEnabled: true,
 		ruleSet: 'legacy',
+		// Ships bound: the badge is still the primary way in, so a default key that opens
+		// the same menu is a shortcut rather than the only route.
+		ruleShortcut: 'Ctrl+J',
+		// Its own switch under `shortcutEnabled`: on by default, so the key stays usable
+		// for users who never touch the new toggle.
+		ruleShortcutEnabled: true,
 		// The custom-rule list is a live preference like the others: an empty array
 		// keeps older configs readable without touching the three shipped rule sets.
 		customRules: '[]',
 	});
+});
+
+await test('settings GET keeps explicit false for the switches that default to on', async () => {
+	const { ctx, routes } = makeCtx({ llm: fakeLlm({ textParts: ['x'] }) });
+	ctx.settings = { update: async () => {} };
+	ctx.get = ((original) => (name) => (name === 'settings' ? ctx.settings : name === 'profileContext' ? { entryId: 'dsh-prompt-rewriter' } : original(name)))(ctx.get.bind(ctx));
+	plugin.apply(ctx, { referenceImages: false, shortcutEnabled: false });
+	const route = routeByPath(routes, '/api/prompt-enhance/settings');
+	const response = await route.fetch(new Request('http://x/api/prompt-enhance/settings', { method: 'GET' }));
+	const body = await response.json();
+	assert.equal(body.ok, true);
+	assert.equal(body.values.referenceImages, false, 'an explicit false must survive the new default');
+	assert.equal(body.values.shortcutEnabled, false, 'an explicit false must survive the new default');
 });
 
 await test('settings GET also reports the package version and project URL', async () => {
@@ -980,6 +1010,51 @@ await test('settings GET also reports the package version and project URL', asyn
 	// This build is a fork: the settings page must not hand out the upstream project
 	// page, so the payload carries the version and nothing else.
 	assert.equal('url' in body.about, false, 'no project URL is published any more');
+});
+
+await test('the reported version and release notes follow an in-place update', async () => {
+	// A hot install rewrites package.json and CHANGELOG.md under a running Host, so a
+	// cache that assumes "the file cannot change while the plugin is loaded" would keep
+	// serving the previous version label and release notes after a real update.
+	const dir = fs.mkdtempSync(path.join(fs.mkdirSync(path.join(REPO_ROOT, '.tmp'), { recursive: true }) ?? path.join(REPO_ROOT, '.tmp'), 'pe-about-'));
+	try {
+		const copyInto = (version, body) => {
+			fs.copyFileSync(path.join(REPO_ROOT, 'index.js'), path.join(dir, 'index.js'));
+			for (const name of ['legacy-rules.mjs', 'intent-first-rules.mjs', 'workbuddy-rules.mjs']) {
+				fs.copyFileSync(path.join(REPO_ROOT, name), path.join(dir, name));
+			}
+			fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
+				name: 'dsh-prompt-rewriter',
+				version,
+				type: 'module',
+				repository: { url: 'git+https://github.com/huaguoxingkong/dsh-prompt-rewriter.git' },
+			}));
+			fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), body);
+		};
+		const section = (version, line) => `# Changelog\n\n## [${version}] - 2026-11-24\n\n**中文**\n\n### 修复\n\n- ${line}\n`;
+		copyInto('1.0.0', section('1.0.0', '第一版'));
+		const hot = await import(pathToFileURL(path.join(dir, 'index.js')).href);
+		const { ctx, routes } = makeCtx({ llm: fakeLlm({ textParts: ['x'] }) });
+		ctx.settings = { update: async () => {} };
+		ctx.get = ((original) => (name) => (name === 'settings' ? ctx.settings : name === 'profileContext' ? { entryId: 'dsh-prompt-rewriter' } : original(name)))(ctx.get.bind(ctx));
+		hot.apply(ctx, {});
+		const route = routeByPath(routes, '/api/prompt-enhance/settings');
+		const first = await (await route.fetch(new Request('http://x/api/prompt-enhance/settings', { method: 'GET' }))).json();
+		assert.equal(first.about.version, '1.0.0');
+		assert.deepEqual(first.changelog.map((entry) => entry.version), ['1.0.0']);
+
+		// The same running plugin, after an in-place update of its own files.
+		copyInto('1.0.1', section('1.0.1', '第二版'));
+		const later = new Date(Date.now() + 2000);
+		fs.utimesSync(path.join(dir, 'package.json'), later, later);
+		fs.utimesSync(path.join(dir, 'CHANGELOG.md'), later, later);
+		const second = await (await route.fetch(new Request('http://x/api/prompt-enhance/settings', { method: 'GET' }))).json();
+		assert.equal(second.about.version, '1.0.1', 'the version label must follow the rewritten manifest');
+		assert.deepEqual(second.changelog.map((entry) => entry.version), ['1.0.1'], 'release notes must follow the rewritten changelog');
+		assert.match(String(second.changelog[0]?.items?.[0] ?? ''), /第二版/u, 'and the new bullet is the one shown');
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 await test('settings POST persists through the settings service', async () => {
@@ -1001,6 +1076,40 @@ await test('settings POST persists through the settings service', async () => {
 	assert.equal(writes.length, 1);
 	assert.equal(writes[0].ns, 'dsh-prompt-rewriter');
 	assert.deepEqual(writes[0].patch, { enhanceProvider: 'p1', enhanceModel: 'm9', referenceImages: true, referenceContext: false });
+});
+
+await test('settings POST stores a rule-set shortcut and refuses a malformed one', async () => {
+	const { ctx, routes } = makeCtx({ llm: fakeLlm({ textParts: ['x'] }) });
+	const writes = [];
+	ctx.settings = { update: async (ns, patch) => { writes.push({ ns, patch }); } };
+	ctx.get = ((original) => (name) => (name === 'settings' ? ctx.settings : name === 'profileContext' ? { entryId: 'dsh-prompt-rewriter' } : original(name)))(ctx.get.bind(ctx));
+	plugin.apply(ctx, {});
+	const route = routeByPath(routes, '/api/prompt-enhance/settings');
+	const post = (payload) => route.fetch(new Request('http://x/api/prompt-enhance/settings', {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify(payload),
+	}));
+
+	const stored = await (await post({ ruleShortcut: 'Ctrl+Alt+K' })).json();
+	assert.equal(stored.ok, true);
+	assert.deepEqual(writes, [{ ns: 'dsh-prompt-rewriter', patch: { ruleShortcut: 'Ctrl+Alt+K' } }]);
+
+	// An empty string is a real choice: the user unbound the key.
+	const cleared = await (await post({ ruleShortcut: '  ' })).json();
+	assert.equal(cleared.ok, true);
+	assert.deepEqual(writes[1].patch, { ruleShortcut: '' });
+
+	// The rule-set key has its own switch; turning it off must not clear the binding.
+	const switched = await (await post({ ruleShortcutEnabled: false })).json();
+	assert.equal(switched.ok, true);
+	assert.deepEqual(writes[2].patch, { ruleShortcutEnabled: false });
+
+	// Anything that could never match a key event is refused before it is stored.
+	const malformed = await (await post({ ruleShortcut: 'not a combo!' })).json();
+	assert.equal(malformed.ok, false);
+	assert.equal(malformed.code, 'BAD_REQUEST');
+	assert.equal(writes.length, 3, 'a malformed combo never reaches the settings service');
 });
 
 await test('settings POST rejects a non-boolean switch', async () => {
@@ -1343,6 +1452,56 @@ await test('reasoning with no visible text is retried, then reported as a limit'
 	assert.equal(llm.calls.length > 1, true, 'it must have retried before giving up');
 });
 
+await test("the host's defaultMaxTokens bounds the ladder (issue #13)", async () => {
+	// The host's own per-model default is what it spends when a request omits
+	// maxTokens. Ignoring it started every ladder at the configured 2000 with no
+	// reasoning headroom, and let growth run to the hard 16000 instead of the model's
+	// real cap.
+	const llm = fakeLlm({ textParts: ['ok'], defaultMaxTokens: 8192 });
+	const { ctx, routes } = makeCtx({ llm });
+	plugin.apply(ctx, { maxOutputTokens: 2000 });
+	await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: '做个图' });
+	assert.equal(llm.calls.length, 1);
+	assert.ok(llm.calls[0].maxTokens > 2000, `headroom must apply (got ${llm.calls[0].maxTokens})`);
+	assert.ok(llm.calls[0].maxTokens <= 8192, `never above the host default (got ${llm.calls[0].maxTokens})`);
+});
+
+await test('an error finish that spent the budget on reasoning is retried (issue #13)', async () => {
+	// Some adapters report "output limit reached" as an error finish instead of
+	// `max-tokens`. Throwing on it skipped the doubling ladder entirely.
+	const llm = fakeLlm({
+		reasoningParts: ['思考'.repeat(40)],
+		textSequence: ['', '增强结果'],
+		finishSequence: [
+			{ kind: 'error', failure: { code: 'MAX_TOKENS', message: 'output limit reached' } },
+			{ kind: 'stop' },
+		],
+		defaultMaxTokens: 8192,
+	});
+	const { ctx, routes } = makeCtx({ llm });
+	plugin.apply(ctx, { maxOutputTokens: 2000 });
+	const result = await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: '做个图' });
+	assert.equal(result.json.ok, true);
+	assert.equal(result.json.text, '增强结果');
+	assert.equal(llm.calls.length, 2, 'the error finish must be retried, not thrown');
+	assert.ok(llm.calls[1].maxTokens > llm.calls[0].maxTokens, 'the retry spends a larger budget');
+});
+
+await test('an auth error finish is not retried', async () => {
+	// Only a budget-shaped failure earns another request; a credential fault would
+	// fail again and only delay the report.
+	const llm = fakeLlm({
+		finish: { kind: 'error', failure: { code: 'AUTH', message: 'invalid key' } },
+		defaultMaxTokens: 8192,
+	});
+	const { ctx, routes } = makeCtx({ llm });
+	plugin.apply(ctx, { maxOutputTokens: 2000 });
+	const result = await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: '做个图' });
+	assert.equal(result.json.ok, false);
+	assert.equal(result.json.code, 'AUTH');
+	assert.equal(llm.calls.length, 1, 'no pointless retry');
+});
+
 await test('a genuinely empty reply keeps the original empty-result wording', async () => {
 	const llm = fakeLlm({ textParts: [] });
 	const { ctx, routes } = makeCtx({ llm });
@@ -1551,10 +1710,67 @@ await test('a rewrite is applied even when it omits a detail from the draft', as
 	assert.equal(result.json.reason, undefined);
 });
 
-await test('the settings payload carries no changelog', async () => {
-	// The settings page no longer renders release notes. This build is a fork whose
-	// own history is not the upstream file those notes came from, so the Host neither
-	// parses nor ships it, and the version is the only package fact it reports.
+await test('settings exposes the shipped changelog as Chinese-only published versions', async () => {
+	// The panel's single source of truth is CHANGELOG.md shipped in the package.
+	// Versions come from that file; only three-part release versions are accepted.
+	const { ctx, routes } = makeCtx({ llm: fakeLlm({ textParts: ['x'] }) });
+	ctx.settings = { update: async () => {} };
+	ctx.fiber = { entry: { options: { id: 'dsh-prompt-rewriter' } } };
+	plugin.apply(ctx, {});
+	const route = routeByPath(routes, '/api/prompt-enhance/settings');
+	const response = await route.fetch(new Request('http://x/api/prompt-enhance/settings'));
+	const body = await response.json();
+	assert.equal(body.ok, true);
+	assert.ok(Array.isArray(body.changelog), 'changelog is an array');
+	assert.ok(body.changelog.length >= 11, 'all shipped releases are listed');
+	// Derived from the manifest: a release bumps package.json, not this test.
+	// A dev line (`1.8.4-dev.1`) keeps the newest changelog entry at the last
+	// published release, so compare numerically instead of for equality; the entry
+	// must still never be NEWER than the manifest.
+	const shipped = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
+	const parseVer = (v) => v.replace(/-.*$/u, '').split('.').map(Number);
+	const [maj, min, pat] = parseVer(shipped.version);
+	const [cMaj, cMin, cPat] = parseVer(body.changelog[0].version);
+	const notNewer = cMaj < maj || (cMaj === maj && (cMin < min || (cMin === min && cPat <= pat)));
+	assert.ok(notNewer, `newest changelog entry ${body.changelog[0].version} must not exceed ${shipped.version}`);
+	for (const entry of body.changelog) {
+		assert.match(entry.version, /^\d+\.\d+\.\d+$/u, 'published versions only');
+		assert.ok(entry.items.length > 0, 'each version has Chinese entries');
+		// Keep a Changelog 1.1.0: a released section carries its date. The panel lists
+		// only dated sections, so anything without one cannot read as published.
+		assert.match(entry.date, /^\d{4}-\d{2}-\d{2}$/u, 'every listed version is dated');
+		assert.equal('dev' in entry, false, 'no dev flag is exposed any more');
+	}
+	// Newest first. On a published build (no `-dev` suffix) the newest entry must be
+	// exactly the manifest version; on a dev build the newest entry stays at the last
+	// published release, so compare it numerically and never let it exceed the manifest.
+	const isDevBuild = shipped.version.includes('-');
+	// A dev build must not surface its own version: the newest entry is the last
+	// DATED section of the shipped changelog, whatever number that is. Hardcoding it
+	// here went stale the moment 1.10.0 shipped.
+	const newestPublished = /^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$/mu.exec(
+		fs.readFileSync(path.join(REPO_ROOT, 'CHANGELOG.md'), 'utf8'),
+	)?.[1];
+	assert.ok(newestPublished, 'the shipped changelog has a dated release section');
+	assert.equal(body.changelog[0].version, isDevBuild ? newestPublished : shipped.version, 'the newest entry is the newest published release');
+	assert.match(body.changelog[0].date, /^\d{4}-\d{2}-\d{2}$/u, 'the release carries the date it shipped with');
+	const listed = body.changelog.map((entry) => entry.version);
+	assert.equal(listed.includes('1.9.0'), true, '1.9.0 is a published version now');
+	assert.equal(listed.includes('1.9.1'), false, 'a version nobody released is not invented');
+	// Its bullets must appear in the list rather than being dropped with the heading.
+	const text = body.changelog.flatMap((entry) => entry.items).join('\n');
+	assert.match(text, /快捷键服务缺失时插件不再整体失效/u, 'Chinese entries are kept');
+	assert.match(text, /上传文件或链接后改写结果不再被拒绝/u, 'the 1.7.0 entry is present');
+	assert.match(text, /自定义规则/u, 'the 1.9.0 custom-rule entry is listed');
+	assert.equal(/The plugin no longer goes dormant/u.test(text), false, 'English blocks are skipped');
+});
+
+await test('changelog bullets reach the panel as plain text, even where the file holds Markdown', async () => {
+	// Older published sections carry inline code spans; the panel has no Markdown
+	// renderer, so the read path unwraps them. The shipped file is never rewritten:
+	// the release body and the A3/B7 checks compare it byte for byte.
+	const shipped = fs.readFileSync(path.join(REPO_ROOT, 'CHANGELOG.md'), 'utf8');
+	assert.ok(shipped.includes('`'), 'this case only means something while the file still holds Markdown');
 	const { ctx, routes } = makeCtx({ llm: fakeLlm({ textParts: ['x'] }) });
 	ctx.settings = { update: async () => {} };
 	ctx.fiber = { entry: { options: { id: 'dsh-prompt-rewriter' } } };
@@ -1562,7 +1778,7 @@ await test('the settings payload carries no changelog', async () => {
 	const route = routeByPath(routes, '/api/prompt-enhance/settings');
 	const body = await (await route.fetch(new Request('http://x/api/prompt-enhance/settings'))).json();
 	assert.equal(body.ok, true);
-	assert.equal(body.changelog, undefined, 'no changelog reaches the page');
+	assert.ok(Array.isArray(body.changelog), 'release notes reach the page');
 	assert.equal(body.about.version !== undefined, true, 'the version still ships');
 });
 await test('the newest section declares its language blocks the way the release gate reads them', async () => {
@@ -1893,7 +2109,7 @@ await test('the settings route publishes the file policy it enforces', async () 
 	assert.equal(payload.fileLimits.textPreviewChars, 6000);
 	assert.equal(payload.fileLimits.maxFileNames, 8);
 	assert.equal(payload.about !== undefined, true, 'the settings page still gets its copy');
-	assert.equal(payload.changelog, undefined, 'release notes are no longer published');
+	assert.ok(Array.isArray(payload.changelog), 'release notes are published');
 	// The composer asks for the slim view: the version line is the settings page's
 	// own copy and the composer never renders it.
 	const slim = await (await route.fetch(new Request('http://x/api/prompt-enhance/settings?scope=composer', { method: 'GET' }))).json();

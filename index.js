@@ -27,6 +27,8 @@ import { WORKBUDDY_RULES } from './workbuddy-rules.mjs';
 
 const RULE_SET_LEGACY = 'legacy';
 const RULE_SET_INTENT_FIRST = 'intent-first';
+/** The rule-set shortcut the plugin ships; the settings page restores this value. */
+const DEFAULT_RULE_SHORTCUT = 'Ctrl+J';
 const RULE_SET_WORKBUDDY = 'workbuddy';
 const RULE_SET_VALUES = new Set([RULE_SET_LEGACY, RULE_SET_INTENT_FIRST, RULE_SET_WORKBUDDY]);
 
@@ -75,8 +77,12 @@ export const Config = z.object({
 	referenceImages: z.boolean().volatile(),
 	referenceFiles: z.boolean().volatile(),
 	referenceContext: z.boolean().volatile(),
-	/** Opt-in keyboard shortcut. Off by default so no global key fires unasked. */
+	/** Keyboard shortcut master switch. On by default; each row can be turned off. */
 	shortcutEnabled: z.boolean().volatile(),
+	/** Combo that opens the rule-set menu. An empty string is a real choice: no key. */
+	ruleShortcut: z.string().volatile(),
+	/** Its own switch, under the shared `shortcutEnabled` master. On by default. */
+	ruleShortcutEnabled: z.boolean().volatile(),
 	/** Which shipped rule set the enhancement pipeline uses. */
 	ruleSet: z.string().volatile(),
 	/** User-supplied rule sets, stored as a JSON array string; `[]` when none exist. */
@@ -96,16 +102,21 @@ const DEFAULTS = Object.freeze({
 	// behaviour that existed before the setting did.
 	enhanceProvider: '',
 	enhanceModel: '',
-	// Off by default: the picker is inert until the user opts into a fixed model.
+	// Off by default: the picker is inert until the user picks a fixed model.
 	useCustomModel: false,
-	// Off by default: reading the composer's images costs tokens and is opt-in.
-	referenceImages: false,
+	// On by default: reading the composer's images is part of the shipped experience.
+	referenceImages: true,
 	// File content is evidence only; two small files per enhancement at most.
 	referenceFiles: true,
 	// On by default: this is the context-aware enhancement shipped earlier.
 	referenceContext: true,
-	// Off by default: a plugin must not claim a global key unless the user opts in.
-	shortcutEnabled: false,
+	// On by default: both keys ship usable, and each row can be switched off.
+	shortcutEnabled: true,
+	// Ships bound: the rule-set menu also has a visible badge, so a default key that
+	// opens the same menu is a shortcut, never the only way in.
+	ruleShortcut: DEFAULT_RULE_SHORTCUT,
+	// On by default under the master switch: flipping it off keeps the bound combo.
+	ruleShortcutEnabled: true,
 	// Keep the existing shipped behavior unless the user opts into intent-first rules.
 	ruleSet: RULE_SET_LEGACY,
 	// No user rules by default: an older config without this key reads as "none".
@@ -382,6 +393,7 @@ function resolveConfig(raw) {
 		referenceFiles: optionalBoolean(config.referenceFiles, DEFAULTS.referenceFiles),
 		referenceContext: optionalBoolean(config.referenceContext, DEFAULTS.referenceContext),
 		shortcutEnabled: optionalBoolean(config.shortcutEnabled, DEFAULTS.shortcutEnabled),
+		ruleShortcutEnabled: optionalBoolean(config.ruleShortcutEnabled, DEFAULTS.ruleShortcutEnabled),
 		ruleSet: isRuleSelection(config.ruleSet) ? config.ruleSet : DEFAULTS.ruleSet,
 		customRules: typeof config.customRules === 'string' ? config.customRules : DEFAULTS.customRules,
 	};
@@ -416,6 +428,18 @@ function describeFailure(code, fallback) {
 		default:
 			return fallback;
 	}
+}
+
+/**
+ * True when a provider failure text names an output-length limit rather than a
+ * transport, credential or quota fault.
+ *
+ * Some adapters surface "output limit reached" as a plain error finish instead of
+ * `max-tokens`; only that shape is worth retrying with a larger budget (issue #13).
+ */
+function namesOutputLimit(code, message) {
+	const detail = `${code ?? ''} ${message ?? ''}`;
+	return /max(?:imum)?[\s_-]*(?:output[\s_-]*)?tokens|output[\s_-]*limit|length[\s_-]*limit|too[\s_-]+long/i.test(detail);
 }
 
 /**
@@ -957,7 +981,12 @@ async function resolveContextWindow(scope, route, signal, cache) {
 		// The declared output capacity rides along in the same entry: it comes from the
 		// same metadata call, and querying the adapter twice per request would defeat
 		// the point of this cache (each call is an adapter round trip).
-		const declaredOutput = info?.limits?.maxOutputTokens ?? info?.maxOutputTokens ?? info?.context?.maxOutputTokens;
+		const declaredOutput = info?.limits?.maxOutputTokens ?? info?.maxOutputTokens
+			// The host's own per-model default is what it actually spends when the request
+			// omits maxTokens; ignoring it started every ladder at the configured budget
+			// (issue #13).
+			?? info?.defaultMaxTokens
+			?? info?.context?.maxOutputTokens;
 		const outputCap = Number.isInteger(declaredOutput) && declaredOutput > 0 ? declaredOutput : undefined;
 		// Cache both a real window and a definitive "no window" so a provider that
 		// omits the field is not re-queried on every request.
@@ -1216,6 +1245,19 @@ async function generate(scope, config, route, draft, history, images, signal, wi
 		if (finish !== undefined && (finish.kind === 'error' || finish.kind === 'aborted')) {
 			const failure = finish.failure;
 			const code = typeof failure?.code === 'string' ? failure.code : 'UNKNOWN';
+			// Some adapters report a spent output budget as a plain error instead of
+			// `max-tokens`. When nothing usable came back, the budget went to reasoning and
+			// the ladder still has room, a larger retry is exactly the rescue the
+			// empty-output branch below performs — throwing here skipped it (issue #13).
+			const retryable = finish.kind === 'error'
+				&& budget < ceiling
+				&& normalizeOutput(text, config.maxOutputChars).length === 0
+				&& (reasoningChars > 0 || namesOutputLimit(code, failure?.message));
+			if (retryable) {
+				lastTruncation = { reasoningChars };
+				budget = Math.min(budget * 2, ceiling);
+				continue;
+			}
 			throw new EnhanceFailure(code, describeFailure(code, `模型请求失败${failure?.message === undefined ? '' : `：${failure.message}`}`));
 		}
 
@@ -1469,7 +1511,7 @@ const SETTINGS_PATH = '/api/prompt-enhance/settings';
 const CONTEXT_STATUS_PATH = '/api/prompt-enhance/context-status';
 
 /** The row config keys the settings page may write. */
-const SETTING_KEYS = Object.freeze(['customRules', 'enhanceProvider', 'enhanceModel', 'useCustomModel', 'referenceImages', 'referenceFiles', 'referenceContext', 'shortcutEnabled', 'ruleSet']);
+const SETTING_KEYS = Object.freeze(['customRules', 'enhanceProvider', 'enhanceModel', 'useCustomModel', 'referenceImages', 'referenceFiles', 'referenceContext', 'shortcutEnabled', 'ruleShortcut', 'ruleShortcutEnabled', 'ruleSet']);
 
 /**
  * The namespace the settings service expects for this plugin.
@@ -1500,11 +1542,51 @@ function settingsNamespace(ctx) {
 }
 
 /**
- * Package facts the settings page shows: the package version.
+ * Cached file reads, invalidated by the file's mtime and size.
+ *
+ * The install directory is now rewritten in place by every update, so the old
+ * assumption behind the module-level caches below — "the file cannot change
+ * while the plugin is loaded" — stopped holding: a hot install produced new
+ * client code next to a version label and release notes read at startup. Keying
+ * on stat costs one call per settings request and makes a hot install show up on
+ * the next page load.
+ */
+const fileCache = new Map();
+
+/**
+ * Read and parse a file, reusing the previous result while its stat is unchanged.
+ * @param {string} file Absolute path.
+ * @param {(text: string) => any} parse Turns the file text into the cached value.
+ * @param {any} fallback Value when the file is missing or unreadable.
+ * @returns the parsed value, or the fallback.
+ */
+function readParsed(file, parse, fallback) {
+	let stat;
+	try {
+		stat = fs.statSync(file);
+	} catch {
+		// A missing file is not a cache entry: the next install may create it.
+		fileCache.delete(file);
+		return fallback;
+	}
+	const key = `${stat.mtimeMs}:${stat.size}`;
+	const hit = fileCache.get(file);
+	if (hit !== undefined && hit.key === key) return hit.value;
+	let value;
+	try {
+		value = parse(fs.readFileSync(file, 'utf8'));
+	} catch {
+		value = fallback;
+	}
+	fileCache.set(file, { key, value });
+	return value;
+}
+
+/**
  *
  * Read from this package's own `package.json` at runtime rather than hard-coded,
- * so bumping the manifest is the only step a release needs. Cached after the first
- * read: the file cannot change while the plugin is loaded.
+ * so bumping the manifest is the only step a release needs. Re-read whenever the
+ * manifest's stat changes, because a hot install rewrites it in place.
  *
  * There is deliberately no project URL here. This build is a fork, so the
  * upstream repository it was published from is not a page a user should be
@@ -1513,18 +1595,72 @@ function settingsNamespace(ctx) {
  * @returns `{ version }`; the field is undefined when the manifest is absent.
  */
 function readAbout() {
-	if (aboutCache !== undefined) return aboutCache;
-	let version;
-	try {
-		const manifest = JSON.parse(fs.readFileSync(path.join(packageRoot(), 'package.json'), 'utf8'));
-		version = typeof manifest.version === 'string' ? manifest.version : undefined;
-	} catch {
-		// A missing manifest simply hides the version line; it must not break the page.
-	}
-	aboutCache = { version };
-	return aboutCache;
+	return readParsed(path.join(packageRoot(), 'package.json'), (text) => {
+		const manifest = JSON.parse(text);
+		const version = typeof manifest.version === 'string' ? manifest.version : undefined;
+		return { version };
+	}, { version: undefined });
 }
 
+/** Memoized release notes, keyed by the changelog's stat; see {@link readParsed}. */
+
+/**
+ * Strip inline Markdown emphasis from one changelog bullet.
+ *
+ * The settings panel has no Markdown renderer, so `**bold**` and `` `code` ``
+ * used to reach the screen with their markers intact. Unwrapping happens here,
+ * at read time, because the shipped file must stay byte-identical: the release
+ * body and the A3/B7 checks compare it verbatim.
+ * @param {string} text Bullet text exactly as written in CHANGELOG.md.
+ * @returns {string} The same text without the emphasis markers.
+ */
+export function plainTextItem(text) {
+	return text.replace(/\*\*(.+?)\*\*/gu, '$1').replace(/`([^`]+)`/gu, '$1');
+}
+
+/**
+ * Parse the shipped CHANGELOG.md into versioned Chinese entries.
+ *
+ * The file follows Keep a Changelog 1.1.0: a RELEASED section is
+ * `## [X.Y.Z] - YYYY-MM-DD`, and `## [Unreleased]` holds work that has no date yet.
+ * Only the dated sections are shown, so an unreleased line can never read as a
+ * published version. Every `## ` heading ends the previous section, so the bullets
+ * of `[Unreleased]` can never leak into the release above it either. `### Added` /
+ * `### Changed` / `### Fixed` are sub-headings inside a section and do not close it.
+ * The English blocks are skipped on purpose: this panel displays Chinese only. A
+ * missing or unreadable file leaves the panel empty rather than breaking the page.
+ * @returns Array of { version, date, items } objects, newest first.
+ */
+function readChangelog() {
+	return readParsed(path.join(packageRoot(), 'CHANGELOG.md'), (text) => {
+		const entries = [];
+		let current = null;
+		let chinese = false;
+		for (const rawLine of text.split('\n')) {
+			const line = rawLine.trim();
+			const heading = /^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2})$/u.exec(line);
+			if (heading !== null) {
+				current = { version: heading[1], date: heading[2], items: [] };
+				entries.push(current);
+				chinese = false;
+				continue;
+			}
+			// Any other level-2 heading (notably `## [Unreleased]`) closes the section.
+			if (/^## /u.test(line)) {
+				current = null;
+				chinese = false;
+				continue;
+			}
+			if (current === null) continue;
+			// Language markers appear as `**中文**` in older files and as plain `中文`
+			// (or `## 中文`) after the changelog was synchronised with the release body.
+			if (line === '**中文**' || line === '中文' || line === '## 中文') { chinese = true; continue; }
+			if (line === '**English**' || line === 'English' || line === '## English') { chinese = false; continue; }
+			if (chinese && /^-\s+/u.test(line)) current.items.push(plainTextItem(line.replace(/^-\s+/u, '')));
+		}
+		return entries.filter((entry) => entry.items.length > 0);
+	}, []);
+}
 /**
  * Directory holding this package's manifest.
  *
@@ -1542,8 +1678,21 @@ function packageRoot() {
 	}
 }
 
-/** Memoized result of {@link readAbout}. */
-let aboutCache;
+/**
+ * A stored combo, verbatim.
+ *
+ * Unlike the other string preferences this one cannot be defaulted on empty: an
+ * empty string is the user's decision to unbind the key, and replacing it with the
+ * shipped default would resurrect a shortcut they deliberately cleared.
+ *
+ * @param value - whatever the config holds.
+ * @param fallback - the value to use when nothing was stored at all.
+ * @returns the combo to report, possibly empty.
+ */
+function readShortcutCombo(value, fallback) {
+	if (typeof value !== 'string') return fallback;
+	return value.trim();
+}
 
 /**
  * Read the live preference values.
@@ -1567,10 +1716,12 @@ function readPreferences(ctx, config) {
 		enhanceProvider: source.enhanceProvider,
 		enhanceModel: source.enhanceModel,
 		useCustomModel: source.useCustomModel === true,
-		referenceImages: source.referenceImages === true,
+		referenceImages: source.referenceImages !== false,
 		referenceFiles: source.referenceFiles !== false,
 		referenceContext: source.referenceContext !== false,
-		shortcutEnabled: source.shortcutEnabled === true,
+		shortcutEnabled: source.shortcutEnabled !== false,
+		ruleShortcut: readShortcutCombo(source.ruleShortcut, DEFAULTS.ruleShortcut),
+		ruleShortcutEnabled: source.ruleShortcutEnabled !== false,
 		ruleSet: isRuleSelection(source.ruleSet) ? source.ruleSet : RULE_SET_LEGACY,
 		customRules: typeof source.customRules === 'string' ? source.customRules : DEFAULTS.customRules,
 	};
@@ -1637,7 +1788,7 @@ async function handleSettings(ctx, config, request) {
 		// only needs the switches and the size limits. The package version is for the
 		// settings page, so a composer-scoped read skips it.
 		if (readScope(request) === 'composer') return Response.json({ ok: true, values, imageLimits, fileLimits });
-		return Response.json({ ok: true, values, imageLimits, fileLimits, about: readAbout() });
+		return Response.json({ ok: true, values, imageLimits, fileLimits, about: readAbout(), changelog: readChangelog() });
 	}
 
 	let payload;
@@ -1647,7 +1798,7 @@ async function handleSettings(ctx, config, request) {
 		return fail('BAD_REQUEST', '设置请求不是有效的 JSON。');
 	}
 	const patch = {};
-	const BOOLEAN_KEYS = new Set(['useCustomModel', 'referenceImages', 'referenceFiles', 'referenceContext', 'shortcutEnabled']);
+	const BOOLEAN_KEYS = new Set(['useCustomModel', 'referenceImages', 'referenceFiles', 'referenceContext', 'shortcutEnabled', 'ruleShortcutEnabled']);
 	for (const key of SETTING_KEYS) {
 		if (payload?.[key] === undefined) continue;
 		if (key === 'customRules') {
@@ -1678,6 +1829,20 @@ async function handleSettings(ctx, config, request) {
 				continue;
 			}
 			return fail('BAD_REQUEST', '规则集必须是 legacy、intent-first、workbuddy，或一条已存在且启用的自定义规则。');
+		}
+		if (key === 'ruleShortcut') {
+			const value = payload[key];
+			if (typeof value !== 'string') return fail('BAD_REQUEST', '快捷键必须是字符串。');
+			const combo = value.trim();
+			// Empty is a real choice: "no shortcut". Anything else has to look like
+			// modifiers plus one key, or the client listener could never match it and the
+			// row would silently stop working.
+			if (combo.length > 64) return fail('BAD_REQUEST', '快捷键太长。');
+			if (combo !== '' && !/^(?:[A-Za-z]+\+)*[A-Za-z0-9]+$/u.test(combo)) {
+				return fail('BAD_REQUEST', '快捷键格式不正确，应形如 Ctrl+J。');
+			}
+			patch[key] = combo;
+			continue;
 		}
 		if (BOOLEAN_KEYS.has(key)) {
 			if (typeof payload[key] !== 'boolean') return fail('BAD_REQUEST', `设置项 ${key} 必须是布尔值。`);
