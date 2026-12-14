@@ -65,10 +65,12 @@ function fakeLlm({
 	textSequence = null,
 	reasoningParts = [],
 	finish = { kind: 'stop' },
+	finishSequence = null,
 	throws = null,
 	providers = [{ id: 'p1', name: 'P1' }],
 	contextWindow = undefined,
 	declaredOutput = undefined,
+	defaultMaxTokens = undefined,
 	calls = [],
 } = {}) {
 	return {
@@ -77,6 +79,7 @@ function fakeLlm({
 		resolveModelInfo: async () => ({
 			...(contextWindow === undefined ? {} : { context: { contextWindow } }),
 			...(declaredOutput === undefined ? {} : { limits: { maxOutputTokens: declaredOutput } }),
+			...(defaultMaxTokens === undefined ? {} : { defaultMaxTokens }),
 		}),
 		prepareCall: async (config) => {
 			if (throws) throw throws;
@@ -100,7 +103,10 @@ function fakeLlm({
 					// thinks before answering emits these before any text.
 					for (const part of reasoningParts) yield { type: 'reasoning-delta', index: 0, text: part };
 					for (const part of parts) yield { type: 'text-delta', index: 0, text: part };
-					yield { type: 'finish', reason: finish };
+					const reason = finishSequence === null
+						? finish
+						: finishSequence[Math.min(calls.length - 1, finishSequence.length - 1)];
+					yield { type: 'finish', reason };
 				},
 			};
 		},
@@ -1421,6 +1427,45 @@ await test('reasoning with no visible text is retried, then reported as a limit'
 	assert.equal(result.json.code, 'OUTPUT_TRUNCATED', 'after exhausting the ladder the cause is the limit');
 	assert.match(result.json.message, /上限/u, 'the message must name the real cause');
 	assert.equal(llm.calls.length > 1, true, 'it must have retried before giving up');
+});
+
+await test("the host's defaultMaxTokens bounds the adaptive budget", async () => {
+	const llm = fakeLlm({ textParts: ['ok'], defaultMaxTokens: 8192 });
+	const { ctx, routes } = makeCtx({ llm });
+	plugin.apply(ctx, { maxOutputTokens: 2000 });
+	await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: '做个图' });
+	assert.equal(llm.calls.length, 1);
+	assert.ok(llm.calls[0].maxTokens > 2000);
+	assert.ok(llm.calls[0].maxTokens <= 8192);
+});
+
+await test('an output-limit error with no usable text is retried once with a larger budget', async () => {
+	const llm = fakeLlm({
+		reasoningParts: ['思考'.repeat(40)],
+		textSequence: ['', '增强结果'],
+		finishSequence: [
+			{ kind: 'error', failure: { code: 'MAX_TOKENS', message: 'output limit reached' } },
+			{ kind: 'stop' },
+		],
+		defaultMaxTokens: 8192,
+	});
+	const { ctx, routes } = makeCtx({ llm });
+	plugin.apply(ctx, { maxOutputTokens: 2000 });
+	const result = await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: '做个图' });
+	assert.equal(result.json.ok, true);
+	assert.equal(result.json.text, '增强结果');
+	assert.equal(llm.calls.length, 2);
+	assert.ok(llm.calls[1].maxTokens > llm.calls[0].maxTokens);
+});
+
+await test('authentication errors are not retried as output-limit failures', async () => {
+	const llm = fakeLlm({ finish: { kind: 'error', failure: { code: 'AUTH', message: 'invalid key' } } });
+	const { ctx, routes } = makeCtx({ llm });
+	plugin.apply(ctx, { maxOutputTokens: 2000 });
+	const result = await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: '做个图' });
+	assert.equal(result.json.ok, false);
+	assert.equal(result.json.code, 'AUTH');
+	assert.equal(llm.calls.length, 1);
 });
 
 await test('a genuinely empty reply keeps the original empty-result wording', async () => {

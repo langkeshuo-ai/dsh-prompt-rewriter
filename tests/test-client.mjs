@@ -951,12 +951,13 @@ await test('a failure shows its reason on screen, not only in title', async () =
 	await sleep(0);
 	const tree = mounted.rerender().tree;
 
-	// 失败原因改由悬停气泡与无障碍名称承担，行内不渲染任何文字，
-	// 这样座位宽度恒定，图标不会因失败提示而相对麦克风漂移。
+	// 失败原因落在增强按钮自己的小字悬停窗口内；完整原因仍由无障碍名称保留，
+	// 且提示不能通过行内文字改变图标座位的宽度。
 	const button = findButton(tree);
 	assert.match(String(tipOf(tree)), /凭据缺失/u, '失败原因出现在悬停气泡里');
 	assert.match(String(button.props['aria-label']), /凭据缺失/u, '无障碍名称同步带原因');
-	assert.equal(flatten(tree).some((node) => node.props?.className === 'dsh-pe_notice'), false, '行内不再渲染提示文字');
+	assert.equal(flatten(tree).some((node) => node.props?.className === 'dsh-pe_notice'), false, '错误原因不应直接行内显示');
+	assert.match(source, /\.dsh-pe_tip\{[\s\S]{0,500}?font-size:11px/u, '错误窗口使用小字');
 	const hidden = flatten(tree).find((node) => node.props?.className === 'dsh-pe_sr');
 	assert.ok(hidden !== undefined, '读屏播报仍然保留');
 });

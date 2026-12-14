@@ -906,7 +906,6 @@ window.__ModuleLoader__.load({
 			// Whether the keyboard command is active for this profile. Default OFF: the
 			// feature is opt-in, so a global key never fires on a user who did not ask for
 			// it. Read from the same settings response as the other switches.
-			const [shortcutOn, setShortcutOn] = useState(false);
 			useEffect(() => {
 				let cancelled = false;
 				const read = async () => {
@@ -923,7 +922,6 @@ window.__ModuleLoader__.load({
 						const hasContext = status?.ok === true && status.hasContext === true;
 						setWillUseContext(switchOn && hasContext);
 						const allowed = settings?.ok === true && settings.values?.shortcutEnabled === true;
-						setShortcutOn(allowed);
 						taskStore.setShortcutEnabled(allowed);
 					} catch (error) {
 						// An unreachable route means "we cannot promise context"; showing no dot
@@ -1535,7 +1533,9 @@ window.__ModuleLoader__.load({
 						// the response the Host already sends — no second model call, and no
 						// guessing from the rewritten text.
 						const usedRuleSet = typeof payload?.ruleSet === 'string' ? payload.ruleSet : '';
-						const statusText = payload?.kind === 'unchanged'
+						const statusText = payload?.guard === 'legacy-fallback'
+							? t('state.status.fallback')
+							: payload?.kind === 'unchanged'
 							? t('state.status.unchanged')
 							: usedRuleSet.startsWith(CUSTOM_RULE_PREFIX)
 								? (typeof payload?.ruleName === 'string' && payload.ruleName !== ''
@@ -1545,7 +1545,7 @@ window.__ModuleLoader__.load({
 									? t('state.status.workbuddy')
 									: usedRuleSet === 'intent-first'
 										? t('state.status.intentFirst')
-										: usedRuleSet === 'legacy' ? t('state.status.legacy') : null;
+											: usedRuleSet === 'legacy' ? t('state.status.legacy') : null;
 						taskStore.patch(sessionId, {
 							contextAware: payload?.mode === 'context',
 							announce: skippedEvidence > 0 ? t('state.evidenceSkipped', { count: skippedEvidence }) : (payload?.kind === 'unchanged' ? t('state.unchanged') : null),
@@ -1639,13 +1639,7 @@ window.__ModuleLoader__.load({
 			// React requires the same hook count on every render, and the seat returns null
 			// while the draft is empty — placing this after those guards crashed the whole
 			// composer control.
-			useEffect(() => {
-				if (!shortcutOn) {
-					// The feature is off: make sure no stale handler answers the command.
-					return undefined;
-				}
-				return taskStore.attach(sessionId, () => onClickRef.current());
-			}, [sessionId, shortcutOn]);
+			useEffect(() => taskStore.attach(sessionId, () => onClickRef.current()), [sessionId]);
 
 			/**
 			 * Publish this composer as the live delivery target for its session.
@@ -2177,7 +2171,7 @@ window.__ModuleLoader__.load({
 		 * @param props.t - localized translator.
 		 * @param props.getRemote - thunk returning the injected `remote.session` face.
 		 */
-		function SettingsSection({ t, getRemote, getShortcuts }) {
+		function SettingsSection({ t, getCatalog, getShortcuts }) {
 			const [values, setValues] = useState(null);
 			// `{ version, url }` reported by the Host from the package manifest. Never
 			// hard-coded here: a release only bumps package.json.
@@ -2245,9 +2239,9 @@ window.__ModuleLoader__.load({
 				(async () => {
 					try {
 						// `getRemote` yields the injected `remote.session` face itself.
-						const sessionRemote = typeof getRemote === 'function' ? getRemote() : getRemote;
-						if (sessionRemote === undefined || sessionRemote === null) throw new Error('no remote face');
-						const response = await sessionRemote.modelCatalog?.();
+						const loadCatalog = typeof getCatalog === 'function' ? getCatalog() : getCatalog;
+						if (typeof loadCatalog !== 'function') throw new Error('no catalog face');
+						const response = await loadCatalog();
 						if (response?.ok !== true) throw new Error(response?.error?.message ?? 'catalog unavailable');
 						const groups = (response.value?.groups ?? []).map((group) => ({
 							id: group.id,
@@ -3113,6 +3107,7 @@ window.__ModuleLoader__.load({
 								'state.noRewrite': '这次没有改写',
 								'state.unchanged': '模型认为无需改动，草稿保持原样。',
 								'state.status.unchanged': '模型判定无需改动（UNCHANGED）',
+								'state.status.fallback': '模型只回了反问，已回退到内置规则',
 								'state.status.custom': '已按自定义规则「{name}」改写',
 								'state.status.customPlain': '已按自定义规则改写',
 								'state.status.workbuddy': '已用内置规则 workbuddy',
@@ -3260,6 +3255,7 @@ window.__ModuleLoader__.load({
 								'state.noRewrite': 'Nothing was rewritten this time.',
 								'state.unchanged': 'The model saw nothing to change; your draft was left as it is.',
 								'state.status.unchanged': 'The model saw nothing to change (UNCHANGED)',
+								'state.status.fallback': 'The model only asked a question; fell back to the built-in rule',
 								'state.status.custom': 'Rewritten with your rule "{name}"',
 								'state.status.customPlain': 'Rewritten with your custom rule',
 								'state.status.workbuddy': 'Rewritten with the built-in rule workbuddy',
@@ -3408,7 +3404,20 @@ window.__ModuleLoader__.load({
 				// The model catalog lives on the injected `remote.session` face. Reading it
 				// through a getter keeps the component from touching the service during
 				// module evaluation, which is when the fiber may still be starting.
-				const getSessionRemote = () => ctx.remote.session;
+				let liveModels;
+				ctx.inject(['remote.models'], (scope) => {
+					liveModels = scope.remote?.models ?? null;
+					return () => { liveModels = null; };
+				});
+				const getCatalog = () => {
+					const models = liveModels ?? (() => { try { return ctx.remote.models; } catch { return undefined; } })();
+					if (models && typeof models.catalog === 'function') return () => models.catalog();
+					try {
+						const session = ctx.remote.session;
+						if (session && typeof session.modelCatalog === 'function') return () => session.modelCatalog();
+					} catch {}
+					return null;
+				};
 				// The registered component is the section itself, bound to this context.
 				// Keeping ONE stable component identity (no per-render wrapper) means the
 				// owner mounts a stable type and the section owns its own hook slots.
@@ -3417,7 +3426,7 @@ window.__ModuleLoader__.load({
 				// describing then throws. A thunk also lets the section re-read the face
 				// after the host finishes mounting it.
 				const getShortcuts = () => (typeof ctx.get === 'function' ? ctx.get('shortcuts') : ctx.shortcuts);
-				const Section = (props) => h(SettingsSection, { ...props, t, getRemote: getSessionRemote, getShortcuts });
+				const Section = (props) => h(SettingsSection, { ...props, t, getCatalog, getShortcuts });
 				ctx.slots.inject('settings.section', () =>
 					ctx.slots.register(
 						{ name: 'settings.section', id: 'prompt-enhance', order: 50, label: () => t('nav'), locale: NS },

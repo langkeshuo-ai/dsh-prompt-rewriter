@@ -201,7 +201,7 @@ let shortcutEdit = () => ({ status: 'saved' });
 const shortcutWrites = [];
 const registeredCommands = [];
 
-function install({ catalog, getShortcuts } = {}) {
+function install({ catalog, getShortcuts, models } = {}) {
 	const registrations = [];
 	// The picker reads the SAME catalog the composer selector uses.
 	const remote = {
@@ -218,6 +218,7 @@ function install({ catalog, getShortcuts } = {}) {
 				},
 		},
 	};
+	if (models !== undefined) remote.models = models;
 	const getRemote = () => remote;
 	const ctx = {
 		inject: ['slots', 'locale'],
@@ -351,6 +352,19 @@ await test('the picker lists only owned models, grouped by provider', async () =
 	const options = flatten(select).filter((n) => n.type === 'option' && n.props.value !== '');
 	assert.deepEqual(options.map((o) => o.props.value), ['deepseek-account\u0000deepseek-v4', 'qiniu\u0000conatus-free']);
 	assert.deepEqual(options.map((o) => o.children?.[0]), ['DeepSeek V4', 'conatus-free']);
+});
+
+await test('the picker prefers optional remote.models.catalog when available', async () => {
+	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: true, referenceImages: false, referenceContext: true, referenceProject: false };
+	const settings = settingsOf(install({
+		catalog: async () => { throw new Error('legacy catalog should not be called'); },
+		models: { catalog: async () => ({ ok: true, value: { groups: [{ id: 'new', name: 'New', models: [{ id: 'm', name: 'M' }] }] } }) },
+	}));
+	let tree = mount(settings.component, { t });
+	await sleep(0);
+	tree = render(settings.component, { t });
+	const select = selectOf(tree, 'model');
+	assert.deepEqual(flatten(select).filter((n) => n.type === 'option' && n.props.value !== '').map((n) => n.props.value), ['new\u0000m']);
 });
 
 await test('the picker is disabled while the custom-model switch is off', async () => {
