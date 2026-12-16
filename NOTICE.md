@@ -14,7 +14,7 @@ granted. All brand names and marks remain the property of their owners.
 
 | | |
 |---|---|
-| Where | `client.js` → `TWIST_VIEWBOX`, `TWIST_FRAMES` (36 contours), `TWIST_STATIC_MASK` (one frame, as an SVG mask) |
+| Where | `client.js` → `TWIST_VIEWBOX`, `TWIST_FRAMES` (36 contours) |
 | Used for | the busy/spinner state; the Settings navigation glyph |
 | Source | npm package **`dsh-status-rotator` v0.38.0**, `lib/client.js` → `TAIL_TWIST_POSES` |
 | Author | **01Virex** — https://github.com/01Virex/dsh-status-rotator |
