@@ -180,6 +180,7 @@ if (LOCAL && fs.existsSync(PROFILE)) {
 	if (typeof pinned === 'string' && pinned.startsWith('link:')) {
 		check('profile uses a link or a released version', true, 'link');
 	} else if (typeof pinned === 'string' && pinned.startsWith('file:')) {
+		// Local fork installs are valid only when they point at the exact artefact this gate tested.
 		const expected = path.resolve(tgzPath).replaceAll('\\', '/');
 		const actual = path.resolve(pinned.slice('file:'.length)).replaceAll('\\', '/');
 		check('profile uses the gated local tarball', actual === expected, `pinned ${pinned}`);
