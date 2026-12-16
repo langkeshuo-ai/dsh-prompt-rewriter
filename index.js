@@ -431,6 +431,10 @@ function fail(code, message) {
 
 /** Map a provider failure code onto an actionable, localized message. */
 function describeFailure(code, fallback) {
+	const detail = `${code ?? ''} ${fallback ?? ''}`;
+	if (/model[_ -]?not[_ -]?found|not supported by any configured account|model_not_found/i.test(detail)) {
+		return '当前会话选择的模型不受已配置账号支持，请在输入栏切换到可用模型，或在「设置 → 模型」重新选择。';
+	}
 	switch (code) {
 		case 'AUTH':
 		case 'UNAUTHORIZED':
@@ -1441,7 +1445,8 @@ async function handle(scope, config, request, lifetime, windowCache) {
 		const contentType = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
 		if (contentType !== 'application/json') return fail('BAD_REQUEST', '增强接口只接受 JSON 请求。');
 		payload = await request.json();
-	} catch {
+	} catch (error) {
+		if (signal.aborted) return toFailureResponse(error, signal, effective);
 		return fail('BAD_REQUEST', '增强请求不是有效的 JSON。');
 	}
 	const draft = payload?.draft;
@@ -1578,7 +1583,7 @@ async function handle(scope, config, request, lifetime, windowCache) {
 			filesSkipped,
 		});
 	} catch (error) {
-		return toFailureResponse(error, signal, config);
+		return toFailureResponse(error, signal, effective);
 	}
 }
 

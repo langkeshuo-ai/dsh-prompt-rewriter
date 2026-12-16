@@ -1468,6 +1468,17 @@ await test('authentication errors are not retried as output-limit failures', asy
 	assert.equal(llm.calls.length, 1);
 });
 
+await test('unsupported model errors explain the account or model route', async () => {
+	const error = new Error('hulisang: Model "gpt-6.1-sol" is not supported by any configured account in this group');
+	error.code = 'MODEL_NOT_FOUND';
+	const llm = fakeLlm({ throws: error });
+	const { ctx, routes } = makeCtx({ llm });
+	plugin.apply(ctx, {});
+	const result = await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: '做个图' });
+	assert.equal(result.json.ok, false);
+	assert.match(result.json.message, /切换到可用模型|设置.*模型/u);
+});
+
 await test('a genuinely empty reply keeps the original empty-result wording', async () => {
 	const llm = fakeLlm({ textParts: [] });
 	const { ctx, routes } = makeCtx({ llm });

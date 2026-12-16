@@ -541,6 +541,7 @@ window.__ModuleLoader__.load({
 				return () => {
 					set.delete(listener);
 					if (set.size === 0) listeners.delete(sessionId);
+					collectIfDisposable(sessionId);
 				};
 			};
 
@@ -565,6 +566,14 @@ window.__ModuleLoader__.load({
 			const clear = (sessionId) => {
 				if (tasks.delete(sessionId)) notify(sessionId);
 			};
+			const collectIfDisposable = (sessionId) => {
+				const task = tasks.get(sessionId);
+				if (task === undefined || task.phase === 'running' || task.controller !== null) return;
+				if (task.failure !== null || task.notice !== null || task.status !== null || task.announce !== null) return;
+				if (task.restore !== null || task.result !== undefined || task.applyResult !== undefined) return;
+				if (listeners.has(sessionId) || controls.has(sessionId)) return;
+				clear(sessionId);
+			};
 
 			/**
 			 * The composer currently mounted for a session, if any.
@@ -585,6 +594,7 @@ window.__ModuleLoader__.load({
 					if (controls.get(sessionId) === trigger) controls.delete(sessionId);
 					// Only clear "active" if this session is still the one recorded.
 					if (activeSessionId === sessionId) activeSessionId = undefined;
+					collectIfDisposable(sessionId);
 				};
 			};
 			const triggerFor = (sessionId) => controls.get(sessionId);
@@ -614,7 +624,7 @@ window.__ModuleLoader__.load({
 
 			return {
 				snapshot, subscribe, ensure, patch, clear,
-				attach, triggerFor, activeTrigger,
+				attach, triggerFor, activeTrigger, collectIfDisposable,
 				setShortcutEnabled, shortcutEnabled,
 				markHostFire, hostFiredRecently,
 				get tasks() { return tasks; },
@@ -1300,6 +1310,7 @@ window.__ModuleLoader__.load({
 				if (payload?.ok !== true) throw new Error(payload?.message || t('state.failed'));
 				return {
 					referenceFiles: payload.values?.referenceFiles !== false,
+					referenceImages: payload.values?.referenceImages === true,
 					imageLimits: payload.imageLimits,
 					filePolicy: readComposerFilePolicy(payload.fileLimits),
 				};
@@ -1472,7 +1483,7 @@ window.__ModuleLoader__.load({
 						const drafts = attachmentIds.length > 0
 							? resolveDraftDescriptors(inputActions, attachmentIds)
 							: { descriptors: [], source: 'none' };
-						let policy = { referenceFiles: false, imageLimits: undefined, filePolicy: FALLBACK_FILE_POLICY };
+					let policy = { referenceFiles: false, referenceImages: false, imageLimits: undefined, filePolicy: FALLBACK_FILE_POLICY };
 						let policyUnavailable = false;
 						if (attachmentIds.length > 0) {
 							try {
@@ -1482,9 +1493,10 @@ window.__ModuleLoader__.load({
 							policyUnavailable = true;
 						}
 						}
-					const collected = attachmentIds.length > 0
-							? await readComposerImages(drafts.descriptors, controller.signal, policy.imageLimits)
-							: { images: [], skipped: 0 };
+					const imageDescriptors = drafts.descriptors.filter((descriptor) => descriptor?.kind === 'image');
+					const collected = attachmentIds.length > 0 && policy.referenceImages
+							? await readComposerImages(imageDescriptors, controller.signal, policy.imageLimits)
+							: { images: [], skipped: policy.referenceImages ? 0 : imageDescriptors.length };
 						if (attachmentIds.length > 0 && drafts.source === 'none') {
 							collected.skipped = attachmentIds.length;
 						}
@@ -1503,8 +1515,12 @@ window.__ModuleLoader__.load({
 							body: JSON.stringify({ sessionId, draft: draftForModel(before, occurrencesRef.current, claimTokenRef.current), images: collected.images, files: collectedFiles.files, clientFilesSkipped: collectedFiles.skipped }),
 							signal: controller.signal,
 						});
+						const currentBeforeResponse = taskStore.ensure(sessionId);
+						if (currentBeforeResponse.controller !== controller || controller.signal.aborted) return;
 						if (!response.ok) throw new Error(t('state.transport', { status: response.status }));
 						const payload = await response.json();
+						const currentAfterResponse = taskStore.ensure(sessionId);
+						if (currentAfterResponse.controller !== controller || controller.signal.aborted) return;
 						if (payload?.ok !== true) throw new Error(payload?.message || t('state.failed'));
 						const text = typeof payload?.text === 'string' ? payload.text : '';
 						if (text.trim().length === 0) {
@@ -1591,6 +1607,8 @@ window.__ModuleLoader__.load({
 							taskStore.patch(sessionId, { restore: null, announce: t('state.stale') });
 						}
 					} catch (error) {
+						const current = taskStore.ensure(sessionId);
+						if (current.controller !== controller) return;
 						if (controller.signal.aborted) {
 							// The user paused the run themselves. That is not a failure, so it
 							// must not raise the retry mark: fall back to the resting fish and
@@ -1612,7 +1630,10 @@ window.__ModuleLoader__.load({
 					} finally {
 						clearTimeout(watchdog);
 						const current = taskStore.ensure(sessionId);
-						if (current.controller === controller) taskStore.patch(sessionId, { phase: 'idle', controller: null });
+						if (current.controller === controller) {
+							taskStore.patch(sessionId, { phase: 'idle', controller: null });
+							taskStore.collectIfDisposable(sessionId);
+						}
 					}
 				})();
 			}, [attachmentIds, draft, draftRev, sessionId, sessions, t]);
@@ -1683,7 +1704,10 @@ window.__ModuleLoader__.load({
 					// Only clear if we are still the registered applier; a remount may have
 					// taken over already.
 					const current = taskStore.ensure(sessionId);
-					if (current.applyResult === apply) taskStore.patch(sessionId, { applyResult: undefined });
+					if (current.applyResult === apply) {
+						taskStore.patch(sessionId, { applyResult: undefined });
+						taskStore.collectIfDisposable(sessionId);
+					}
 				};
 			}, [replaceDraft, sessionId]);
 
