@@ -452,6 +452,34 @@ await test('toggling images saves exactly that field', async () => {
 	assert.equal(switchOf(tree, 'context').props['aria-checked'], 'true');
 });
 
+await test('a late settings response cannot overwrite a newer save', async () => {
+	const original = globalThis.fetch;
+	const pending = [];
+	globalThis.fetch = async (url, init) => {
+		if (init?.method !== 'POST') return original(url, init);
+		return new Promise((resolve) => pending.push({ patch: JSON.parse(init.body), resolve }));
+	};
+	try {
+		stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
+		const settings = settingsOf(install());
+		let tree = mount(settings.component, { t });
+		await sleep(0);
+		tree = render(settings.component, { t });
+		switchOf(tree, 'context').props.onClick();
+		switchOf(tree, 'images').props.onClick();
+		assert.equal(pending.length, 2);
+		pending[1].resolve({ ok: true, status: 200, json: async () => ({ ok: true, values: { ...stored, referenceImages: true } }) });
+		await sleep(0);
+		pending[0].resolve({ ok: true, status: 200, json: async () => ({ ok: true, values: { ...stored, referenceContext: false } }) });
+		await sleep(0);
+		tree = render(settings.component, { t });
+		assert.equal(switchOf(tree, 'images').props['aria-checked'], 'true');
+		assert.equal(switchOf(tree, 'context').props['aria-checked'], 'true', 'late old response must not roll back the newer UI state');
+	} finally {
+		globalThis.fetch = original;
+	}
+});
+
 await test('a load failure is reported on the page', async () => {
 	const original = globalThis.fetch;
 	globalThis.fetch = async () => ({ ok: false, status: 500, json: async () => ({}) });

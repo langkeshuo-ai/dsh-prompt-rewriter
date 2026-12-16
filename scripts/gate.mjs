@@ -163,7 +163,9 @@ const patch = fs.readFileSync(`${BUNDLE}/cordis.patch.yml`, 'utf8');
 check('patch id/name unchanged', /- id: dsh-prompt-rewriter/.test(patch) && /name: dsh-prompt-rewriter/.test(patch));
 // The running profile is machine state, not an artefact property, so it is only
 // asserted on request. A clean checkout has no profile and must still pass.
-const PROFILE = 'C:/Users/划过星空/.dsh/profiles/desktop/package.json';
+const PROFILE = process.env.DSH_PROFILE_DIR
+	? path.join(process.env.DSH_PROFILE_DIR, 'package.json')
+	: 'C:/Users/C/.dsh/profiles/desktop/package.json';
 if (LOCAL && fs.existsSync(PROFILE)) {
 	const profile = JSON.parse(fs.readFileSync(PROFILE, 'utf8'));
 	check('profile dependency present', (profile.dependencies ?? {})['dsh-prompt-rewriter'] !== undefined);
@@ -177,6 +179,10 @@ if (LOCAL && fs.existsSync(PROFILE)) {
 	// right. Network failures skip the check rather than failing the gate offline.
 	if (typeof pinned === 'string' && pinned.startsWith('link:')) {
 		check('profile uses a link or a released version', true, 'link');
+	} else if (typeof pinned === 'string' && pinned.startsWith('file:')) {
+		const expected = path.resolve(tgzPath).replaceAll('\\', '/');
+		const actual = path.resolve(pinned.slice('file:'.length)).replaceAll('\\', '/');
+		check('profile uses the gated local tarball', actual === expected, `pinned ${pinned}`);
 	} else {
 		let released;
 		try {

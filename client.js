@@ -2210,6 +2210,7 @@ window.__ModuleLoader__.load({
 			// next to the control the user touched instead of at the page bottom.
 			const [errorRow, setErrorRow] = useState(null);
 			const [saving, setSaving] = useState(false);
+			const saveGeneration = useRef(0);
 			// The custom-rule editor: closed when null, `{ id, name, body }` while open.
 			// A remount restores an unsaved draft (see `pendingCustomDraft`); `customShown`
 			// drives the entrance transition, `customLeaving` keeps the node mounted until
@@ -2306,6 +2307,7 @@ window.__ModuleLoader__.load({
 
 			const save = useCallback(
 				async (patch, control) => {
+					const generation = ++saveGeneration.current;
 					// Track WHICH control is writing so the others stay usable.
 					setSaving(control ?? null);
 					setError(null);
@@ -2318,7 +2320,7 @@ window.__ModuleLoader__.load({
 							body: JSON.stringify(patch),
 						});
 						const body = await response.json();
-						if (!alive.current) return;
+						if (!alive.current || generation !== saveGeneration.current) return false;
 						if (body?.ok !== true) throw new Error(body?.message || t('settings.saveFailed'));
 						// Merge rather than replace: the response carries the full live set,
 						// and merging keeps any control that changed meanwhile from snapping
@@ -2328,7 +2330,7 @@ window.__ModuleLoader__.load({
 						// leave the pasted text on screen instead of throwing it away.
 						return true;
 					} catch (failure) {
-						if (alive.current) {
+						if (alive.current && generation === saveGeneration.current) {
 							// A refused write changes nothing on screen, so the message has to
 							// appear where the user is looking: under the row that failed.
 							setErrorRow(CONTROL_ROWS[control] ?? null);
@@ -2336,7 +2338,7 @@ window.__ModuleLoader__.load({
 						}
 						return false;
 					} finally {
-						if (alive.current) setSaving(null);
+						if (alive.current && generation === saveGeneration.current) setSaving(null);
 					}
 				},
 				[t],
