@@ -136,8 +136,7 @@
 - 附件超出数量或大小上限时会跳过，并在结果状态中提示。
 - 设置页右上角以纯文本显示**当前版本号**。确认定制构建时，还要核对仓库分支和提交哈希。
 - **自定义规则**：规则版本下拉里选「自定义：规则名」即生效。点「＋ 添加规则」会给出两栏——上面一段**元提示词**（可一键复制，剪贴板不可用时自动全选并提示按 Ctrl+C），把它发给你自己的 AI，AI 会按你的规则、记忆和习惯生成一套只属于你的增强规则；把它生成的正文粘回下面的框里，起个名字保存即可参与增强。最多 10 条、单条正文 4000 字符。列表里每条都能「停用 / 启用」；**停用或删除正在用的那条时**，选中项会在同一次保存里落回「旧版」，不会留下悬空选择（手动改配置把在用的规则标成停用会被拒绝；运行时遇到这种脏状态也按旧版处理）。
-- 当前定制版已移除指向上游的 Star、issue 与更新日志入口。
-- 「错误日志」记录当前页面中的增强失败、写回失败和超时；可以清空，刷新页面后记录也会清空。
+- 设置页不提供上游项目推广、Star、Issue 或更新日志入口；本地 fork 的设置页只保留增强功能和错误记录。
 
 ## 安装
 
@@ -221,14 +220,22 @@ profile 插件行的 `config` 全部可选。前九项由设置页托管，后�
 
 ## 本地定制说明
 
-本仓库基于上游 v1.9.0。最初的 `local/anthropic-icon-1.9.0` 分支只换图标；后续定制在 `remove-upstream-links` 上推进，本次再归并到 `main`，所以“只改图标、其余完全一致”已经不是当前状态。
+本仓库是 [huaguoxingkong/dsh-prompt-rewriter](https://github.com/huaguoxingkong/dsh-prompt-rewriter) **v1.9.0** 的本地定制版。当前定制包含：输入框图标与位置调整、提示词增强的 B+C 设置（改写风格 / 输出结构 / 参考项目文件）、以及移除指向原仓库的 Star、issue、更新日志入口。上游作者署名与 MIT 许可证见 [AUTHORS](AUTHORS) 与 [LICENSE](LICENSE)。
 
-- 空闲按钮为橙色 Claude 星爆，图标基线保留在历史分支中。
-- 附件写回保护、无需改动结果处理、跳过图片计数、120 秒请求看门狗和错误记录陆续加入。
-- 失败提示改为悬停显示，并修复位置漂移与溢出裁剪。
-- 设置页移除了指向上游的入口和更新日志面板，保留纯文本版本号。
+### 同步上游门禁
 
-完整日期、提交与分支关系见 [TIMELINE.md](TIMELINE.md)，功能变化见 [CHANGELOG.md](CHANGELOG.md)。模型选择属于各电脑的运行时配置，在设置页按实际可用模型选择；仓库不要求所有电脑固定使用同一个渠道或模型。
+当前本地插件就是目标状态，不需要更新成上游的样子。从上游同步时必须按 [docs/UPSTREAM-SYNC-GATES.md](docs/UPSTREAM-SYNC-GATES.md) 执行：G0 工作树 → G1 本地定制保护 → G2 上游差异审查 → G3 测试 → G4 包内容 → G5 安装 → G6 回退。最短规则：不在冲突工作树打包、不用 `latest`、不跳过 `preflight` / `postinstall`；上游新增的无关入口默认不采纳。
+
+### 代码层改动（摘要）
+
+| 文件 | 位置 | 内容 |
+|---|---|---|
+| `client.js` | `.dsh-pe_fish` 样式（约 74 行） | `height:14px;width:auto` → `height:14px;width:14px;color:#D97757` |
+| `client.js` | `FishIcon()`（约 420 行） | DeepSeek 大肥鱼实心路径 → 四射线星爆描边（`viewBox 0 0 24 24`、`strokeWidth:3`） |
+| `icon.svg` | 整文件 | 同步替换为同形状、`#D97757` 描边 |
+| `index.js` | 配置与提示词选择 | 新增 `promptStyle`、`promptStructure`、`referenceProject`；按风格/结构追加系统提示；项目上下文通过 `workspaceFiles`/`skills.list` 只读读取，含敏感文件过滤 |
+| `client.js` | 设置页 | 新增“改写风格”“输出结构”“参考项目文件”三组控件与双语标签；移除 `settings.changelog`、`settings.feedback`、`settings.star`、`settings.changelog.full` 入口 |
+| `tests/test-client.mjs` | 两处图标断言 | 随形状更新（方形 `0 0 24 24`、四条射线、无上游鱼形路径），其余用例未改 |
 
 上游作者署名与许可见 [AUTHORS](AUTHORS)、[LICENSE](LICENSE)。Claude 星爆归属见 [NOTICE.md](NOTICE.md)。
 

@@ -36,9 +36,12 @@ await test('Config declares only the user preferences', async () => {
 		'customRules',
 		'enhanceModel',
 		'enhanceProvider',
+		'promptStructure',
+		'promptStyle',
 		'referenceContext',
 		'referenceFiles',
 		'referenceImages',
+		'referenceProject',
 		'ruleSet',
 		'shortcutEnabled',
 		'useCustomModel',
@@ -62,10 +65,12 @@ function fakeLlm({
 	textSequence = null,
 	reasoningParts = [],
 	finish = { kind: 'stop' },
+	finishSequence = null,
 	throws = null,
 	providers = [{ id: 'p1', name: 'P1' }],
 	contextWindow = undefined,
 	declaredOutput = undefined,
+	defaultMaxTokens = undefined,
 	calls = [],
 } = {}) {
 	return {
@@ -74,6 +79,7 @@ function fakeLlm({
 		resolveModelInfo: async () => ({
 			...(contextWindow === undefined ? {} : { context: { contextWindow } }),
 			...(declaredOutput === undefined ? {} : { limits: { maxOutputTokens: declaredOutput } }),
+			...(defaultMaxTokens === undefined ? {} : { defaultMaxTokens }),
 		}),
 		prepareCall: async (config) => {
 			if (throws) throw throws;
@@ -97,7 +103,10 @@ function fakeLlm({
 					// thinks before answering emits these before any text.
 					for (const part of reasoningParts) yield { type: 'reasoning-delta', index: 0, text: part };
 					for (const part of parts) yield { type: 'text-delta', index: 0, text: part };
-					yield { type: 'finish', reason: finish };
+					const reason = finishSequence === null
+						? finish
+						: finishSequence[Math.min(calls.length - 1, finishSequence.length - 1)];
+					yield { type: 'finish', reason };
 				},
 			};
 		},
@@ -119,6 +128,8 @@ function makeCtx({
 	selection = { provider: 'p1', model: 'm1' },
 	defaultSelection = { provider: 'p1', model: 'm1' },
 	derived = [],
+	projectFiles = undefined,
+	projectSkills = undefined,
 } = {}) {
 	const routes = [];
 	const effects = [];
@@ -140,7 +151,9 @@ function makeCtx({
 			if (name === 'sessions') return this.sessions;
 			if (name === 'sessionProjections') return this.sessionProjections;
 			if (name === 'agentDefaultModel') return this.agentDefaultModel;
-			// Attachments and settings are attached by individual tests that need them.
+			if (name === 'workspaceFiles') return projectFiles;
+			if (name === 'workingDirectory') return projectFiles ? { get: () => 'C:/project' } : undefined;
+			if (name === 'skills') return projectSkills;
 			if (name === 'attachments') return ctx.attachments;
 			if (name === 'settings') return ctx.settings;
 			return undefined;
@@ -809,6 +822,94 @@ await test('context on carries history as before', async () => {
 	assert.match(userTurn(onlyCall(llm)), /用 Python/u);
 });
 
+await test('style and structure settings shape the model instruction', async () => {
+	const llm = fakeLlm({ textParts: ['x'] });
+	const { ctx, routes } = makeCtx({ llm });
+	plugin.apply(ctx, { promptStyle: 'bugfix', promptStructure: 'steps' });
+	const result = await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: '修复登录报错' });
+	assert.equal(result.json.ok, true);
+	const call = onlyCall(llm);
+	assert.match(call.system, /bug-fix brief/u);
+	assert.match(call.system, /Goal, Steps and Verify/u);
+});
+
+await test('project context is opt-in, bounded and filters sensitive files', async () => {
+	const llm = fakeLlm({ textParts: ['x'] });
+	const contents = {
+		'AGENTS.md': 'Use pnpm test. This is project guidance.',
+		'README.md': '# Demo app',
+		'package.json': '{"scripts":{"test":"pnpm test"}}',
+		'.env': 'API_TOKEN=secret-value',
+		'secrets.txt': 'password=secret-value',
+	};
+	const projectFiles = {
+		scopeOf: async () => ({ id: 'scope' }),
+		list: async () => ({ entries: Object.keys(contents).map((name) => ({ type: 'file', name })) }),
+		search: async () => ({ matches: [{ type: 'file', path: 'secrets.txt' }, { type: 'file', path: 'src/login.ts' }], truncated: false, incomplete: false }),
+		read: async (_scope, name) => ({ text: contents[name] ?? (name === 'src/login.ts' ? 'export function login() {}' : ''), eof: true }),
+	};
+	const { ctx, routes } = makeCtx({ llm, projectFiles });
+	plugin.apply(ctx, { referenceProject: true });
+	const result = await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: '修复登录问题' });
+	assert.equal(result.json.ok, true);
+	assert.equal(result.json.projectContextUsed, true);
+	assert.ok(result.json.projectFiles.includes('AGENTS.md'));
+	assert.equal(result.json.projectFiles.includes('.env'), false);
+	const sent = userTurn(onlyCall(llm));
+	assert.match(sent, /Use pnpm test/u);
+	assert.equal(sent.includes('API_TOKEN=secret-value'), false);
+	assert.equal(sent.includes('secrets.txt'), false);
+	assert.equal(result.json.projectFiles.includes('secrets.txt'), false);
+});
+
+await test('project skills are matched by draft terms and returned as metadata', async () => {
+	const llm = fakeLlm({ textParts: ['x'] });
+	const projectFiles = {
+		scopeOf: async () => ({ id: 'scope' }),
+		list: async () => ({ entries: [{ type: 'file', name: 'README.md' }] }),
+		read: async () => ({ text: '# Demo', eof: true }),
+	};
+	const projectSkills = { list: async () => [{ name: 'frontend-design', description: 'Build polished frontend interfaces' }, { name: 'unrelated', description: 'Database operations' }] };
+	const { ctx, routes } = makeCtx({ llm, projectFiles, projectSkills });
+	plugin.apply(ctx, { referenceProject: true });
+	const result = await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: 'improve the frontend design' });
+	assert.equal(result.json.ok, true);
+	assert.deepEqual(result.json.projectSkills, ['frontend-design']);
+	assert.match(userTurn(onlyCall(llm)), /\/frontend-design/u);
+});
+
+await test('project context redacts quoted secret keys and counts skills in the budget', async () => {
+	const llm = fakeLlm({ textParts: ['x'] });
+	const projectFiles = {
+		scopeOf: async () => ({ id: 'scope' }),
+		list: async () => ({ entries: [{ type: 'file', name: 'README.md' }, { type: 'file', name: 'package.json' }] }),
+		read: async (_scope, name) => ({ text: name === 'README.md' ? '"password": "do-not-send"\napi_key: leaked' : '# safe', eof: true }),
+	};
+	const projectSkills = { list: async () => [{ name: 'frontend-design', description: 'x'.repeat(8000) }] };
+	const { ctx, routes } = makeCtx({ llm, projectFiles, projectSkills });
+	plugin.apply(ctx, { referenceProject: true });
+	const result = await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: 'frontend design' });
+	assert.equal(result.json.ok, true);
+	const sent = userTurn(onlyCall(llm));
+	assert.equal(sent.includes('do-not-send'), false);
+	assert.equal(sent.includes('leaked'), false);
+	assert.ok(sent.length <= 12000 + 2000, 'prompt context remains bounded after framing');
+});
+
+await test('project context failures fall back without blocking enhancement', async () => {
+	const llm = fakeLlm({ textParts: ['x'] });
+	const projectFiles = {
+		scopeOf: async () => { throw new Error('workspace unavailable'); },
+		list: async () => { throw new Error('unreachable'); },
+		read: async () => { throw new Error('unreachable'); },
+	};
+	const { ctx, routes } = makeCtx({ llm, projectFiles });
+	plugin.apply(ctx, { referenceProject: true });
+	const result = await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: '修复登录问题' });
+	assert.equal(result.json.ok, true);
+	assert.equal(result.json.projectContextUsed, false);
+});
+
 await test('images are ignored entirely when the switch is off', async () => {
 	const llm = fakeLlm({ textParts: ['x'] });
 	const attachments = fakeAttachments();
@@ -957,6 +1058,9 @@ await test('settings GET returns the defaults', async () => {
 		referenceFiles: true,
 		referenceImages: false,
 		referenceContext: true,
+		referenceProject: false,
+		promptStructure: 'auto',
+		promptStyle: 'balanced',
 		shortcutEnabled: false,
 		ruleSet: 'legacy',
 		// The custom-rule list is a live preference like the others: an empty array
@@ -1341,6 +1445,56 @@ await test('reasoning with no visible text is retried, then reported as a limit'
 	assert.equal(result.json.code, 'OUTPUT_TRUNCATED', 'after exhausting the ladder the cause is the limit');
 	assert.match(result.json.message, /上限/u, 'the message must name the real cause');
 	assert.equal(llm.calls.length > 1, true, 'it must have retried before giving up');
+});
+
+await test("the host's defaultMaxTokens bounds the adaptive budget", async () => {
+	const llm = fakeLlm({ textParts: ['ok'], defaultMaxTokens: 8192 });
+	const { ctx, routes } = makeCtx({ llm });
+	plugin.apply(ctx, { maxOutputTokens: 2000 });
+	await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: '做个图' });
+	assert.equal(llm.calls.length, 1);
+	assert.ok(llm.calls[0].maxTokens > 2000);
+	assert.ok(llm.calls[0].maxTokens <= 8192);
+});
+
+await test('an output-limit error with no usable text is retried once with a larger budget', async () => {
+	const llm = fakeLlm({
+		reasoningParts: ['思考'.repeat(40)],
+		textSequence: ['', '增强结果'],
+		finishSequence: [
+			{ kind: 'error', failure: { code: 'MAX_TOKENS', message: 'output limit reached' } },
+			{ kind: 'stop' },
+		],
+		defaultMaxTokens: 8192,
+	});
+	const { ctx, routes } = makeCtx({ llm });
+	plugin.apply(ctx, { maxOutputTokens: 2000 });
+	const result = await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: '做个图' });
+	assert.equal(result.json.ok, true);
+	assert.equal(result.json.text, '增强结果');
+	assert.equal(llm.calls.length, 2);
+	assert.ok(llm.calls[1].maxTokens > llm.calls[0].maxTokens);
+});
+
+await test('authentication errors are not retried as output-limit failures', async () => {
+	const llm = fakeLlm({ finish: { kind: 'error', failure: { code: 'AUTH', message: 'invalid key' } } });
+	const { ctx, routes } = makeCtx({ llm });
+	plugin.apply(ctx, { maxOutputTokens: 2000 });
+	const result = await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: '做个图' });
+	assert.equal(result.json.ok, false);
+	assert.equal(result.json.code, 'AUTH');
+	assert.equal(llm.calls.length, 1);
+});
+
+await test('unsupported model errors explain the account or model route', async () => {
+	const error = new Error('hulisang: Model "gpt-6.1-sol" is not supported by any configured account in this group');
+	error.code = 'MODEL_NOT_FOUND';
+	const llm = fakeLlm({ throws: error });
+	const { ctx, routes } = makeCtx({ llm });
+	plugin.apply(ctx, {});
+	const result = await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: '做个图' });
+	assert.equal(result.json.ok, false);
+	assert.match(result.json.message, /切换到可用模型|设置.*模型/u);
 });
 
 await test('a genuinely empty reply keeps the original empty-result wording', async () => {

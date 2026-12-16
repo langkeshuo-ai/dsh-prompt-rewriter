@@ -951,12 +951,13 @@ await test('a failure shows its reason on screen, not only in title', async () =
 	await sleep(0);
 	const tree = mounted.rerender().tree;
 
-	// 失败原因改由悬停气泡与无障碍名称承担，行内不渲染任何文字，
-	// 这样座位宽度恒定，图标不会因失败提示而相对麦克风漂移。
+	// 失败原因落在增强按钮自己的小字悬停窗口内；完整原因仍由无障碍名称保留，
+	// 且提示不能通过行内文字改变图标座位的宽度。
 	const button = findButton(tree);
 	assert.match(String(tipOf(tree)), /凭据缺失/u, '失败原因出现在悬停气泡里');
 	assert.match(String(button.props['aria-label']), /凭据缺失/u, '无障碍名称同步带原因');
-	assert.equal(flatten(tree).some((node) => node.props?.className === 'dsh-pe_notice'), false, '行内不再渲染提示文字');
+	assert.equal(flatten(tree).some((node) => node.props?.className === 'dsh-pe_notice'), false, '错误原因不应直接行内显示');
+	assert.match(source, /\.dsh-pe_tip\{[\s\S]{0,500}?font-size:11px/u, '错误窗口使用小字');
 	const hidden = flatten(tree).find((node) => node.props?.className === 'dsh-pe_sr');
 	assert.ok(hidden !== undefined, '读屏播报仍然保留');
 });
@@ -1085,8 +1086,70 @@ await test('a draft with no images sends an empty list without touching the stor
 	assert.deepEqual(post.body.images, []);
 });
 
+await test('disabled image reference skips reading image bytes', async () => {
+	requests.length = 0;
+	let reads = 0;
+	nextResponse = { body: { ok: true, text: '增强结果', mode: 'plain' } };
+	conversationServiceStub = {
+		resolveDraftAttachments: () => [{
+			kind: 'image',
+			id: 'off-image',
+			file: { name: 'off.png', type: 'image/png', arrayBuffer: async () => { reads += 1; return new Uint8Array([1]).buffer; } },
+		}],
+	};
+	const helper = makeHelpers({ draft: '看图', attachmentIds: ['off-image'] });
+	const mounted = mountComponent(composerRegistration(installPlugin()).component, helper.props);
+	findButton(mounted.tree).props.onClick();
+	await sleep(0);
+	assert.equal(reads, 0, 'disabled image reference must not read bytes');
+	assert.deepEqual(enhanceCalls()[0].body.images, []);
+	conversationServiceStub = undefined;
+});
+
+await test('a late response from an aborted generation cannot overwrite the newer result', async () => {
+	requests.length = 0;
+	const previousSettings = settingsPayload;
+	settingsPayload = { ok: true, values: { referenceContext: true, referenceImages: false, referenceFiles: false } };
+	let releaseOld;
+	let postCount = 0;
+	const nativeSetTimeout = globalThis.setTimeout;
+	let fireWatchdog;
+	globalThis.setTimeout = (fn, delay, ...args) => {
+		if (delay === 120000) {
+			fireWatchdog = () => fn(...args);
+			return -1;
+		}
+		return nativeSetTimeout(fn, delay, ...args);
+	};
+	try {
+		nextResponse = () => {
+			postCount += 1;
+			if (postCount === 1) return new Promise((resolve) => { releaseOld = () => resolve({ ok: true, status: 200, json: async () => ({ ok: true, text: '旧结果', mode: 'plain' }) }); });
+			return { ok: true, status: 200, json: async () => ({ ok: true, text: '新结果', mode: 'plain' }) };
+		};
+		const helper = makeHelpers({ draft: '原始草稿' });
+		const mounted = mountComponent(composerRegistration(installPlugin()).component, helper.props);
+		findButton(mounted.tree).props.onClick();
+		await sleep(0);
+		assert.equal(typeof fireWatchdog, 'function', 'the run must arm its watchdog');
+		fireWatchdog();
+		mounted.rerender();
+		findButton(mounted.tree).props.onClick();
+		await sleep(0);
+		assert.equal(postCount, 2, 'the user can start a new generation after the watchdog');
+		releaseOld();
+		await sleep(0);
+		assert.equal(helper.writes.at(-1)?.text, '新结果', 'the aborted generation must not overwrite the new result');
+	} finally {
+		globalThis.setTimeout = nativeSetTimeout;
+		settingsPayload = previousSettings;
+	}
+});
+
 await test('an unreadable composer image is skipped, not fatal', async () => {
 	requests.length = 0;
+	const previousSettings = settingsPayload;
+	settingsPayload = { ok: true, values: { referenceContext: true, referenceImages: true, referenceFiles: false } };
 	const sessions = {
 		binding: () => ({
 			session: {
@@ -1107,6 +1170,7 @@ await test('an unreadable composer image is skipped, not fatal', async () => {
 	assert.deepEqual(post.body.images, [], 'a failed read must not block the rewrite');
 	// The rewrite still succeeded.
 	assert.equal(helper.writes.length, 1);
+	settingsPayload = previousSettings;
 });
 
 // ---------------------------------------------------------------------------
@@ -1662,6 +1726,8 @@ await test('composer images reach the request body', async () => {
 	// and it hands back the original File. session.readAttachment cannot, which is why
 	// images were silently skipped before.
 	requests.length = 0;
+	const previousSettings = settingsPayload;
+	settingsPayload = { ok: true, values: { referenceContext: true, referenceImages: true, referenceFiles: false } };
 	nextResponse = { body: { ok: true, text: '增强结果', mode: 'plain' } };
 	const resolved = [];
 	conversationServiceStub = {
@@ -1693,6 +1759,7 @@ await test('composer images reach the request body', async () => {
 	assert.equal(body.images[0].mediaType, 'image/png');
 	assert.equal(body.images[0].data, 'AQID', 'the File bytes travel as canonical base64');
 	conversationServiceStub = undefined;
+	settingsPayload = previousSettings;
 });
 
 await test('a non-image draft attachment is not sent', async () => {
@@ -1720,6 +1787,8 @@ await test('a non-image draft attachment is not sent', async () => {
 
 await test('a missing conversation service skips images without failing the run', async () => {
 	requests.length = 0;
+	const previousSettings = settingsPayload;
+	settingsPayload = { ok: true, values: { referenceContext: true, referenceImages: true, referenceFiles: false } };
 	nextResponse = { body: { ok: true, text: '增强结果', mode: 'plain', imagesSkipped: 1 } };
 	conversationServiceStub = undefined;
 	const registrations = installPlugin();
@@ -1731,6 +1800,7 @@ await test('a missing conversation service skips images without failing the run'
 	const body = enhanceCalls()[0].body;
 	assert.equal(body.images.length, 0, 'no bytes can be read without the service');
 	assert.equal(body.draft, '看这张图', 'the rewrite still runs on the text');
+	settingsPayload = previousSettings;
 });
 
 await test('an image is read when the conversation service mounts after activation', async () => {
@@ -1738,6 +1808,8 @@ await test('an image is read when the conversation service mounts after activati
 	// registered its service, so an eager capture would be undefined for the whole
 	// session. The image must still be read once the service exists.
 	requests.length = 0;
+	const previousSettings = settingsPayload;
+	settingsPayload = { ok: true, values: { referenceContext: true, referenceImages: true, referenceFiles: false } };
 	nextResponse = { body: { ok: true, text: '增强结果', mode: 'plain' } };
 	conversationServiceStub = undefined;
 
@@ -1762,6 +1834,7 @@ await test('an image is read when the conversation service mounts after activati
 	assert.equal(body.images.length, 1, 'the late-mounted service must still be used');
 	assert.equal(body.images[0].data, 'Bwg=', 'base64 of [7,8]');
 	conversationServiceStub = undefined;
+	settingsPayload = previousSettings;
 });
 
 await test('the whale tail is painted brand blue, not inherited', async () => {
@@ -1780,6 +1853,8 @@ await test('images are read from the action face when the service is absent', as
 	// Two owners can resolve draft ids. Losing one of them must not make every image
 	// unreadable, which is what a single-owner lookup did.
 	requests.length = 0;
+	const previousSettings = settingsPayload;
+	settingsPayload = { ok: true, values: { referenceContext: true, referenceImages: true, referenceFiles: false } };
 	nextResponse = { body: { ok: true, text: '增强结果', mode: 'plain' } };
 	conversationServiceStub = undefined;
 	const registrations = installPlugin();
@@ -1797,6 +1872,7 @@ await test('images are read from the action face when the service is absent', as
 	const body = enhanceCalls()[0].body;
 	assert.equal(body.images.length, 1, 'the action face must be able to supply the image');
 	assert.equal(body.images[0].data, 'AQID');
+	settingsPayload = previousSettings;
 });
 
 await test('an unreadable attachment is reported instead of dropped silently', async () => {

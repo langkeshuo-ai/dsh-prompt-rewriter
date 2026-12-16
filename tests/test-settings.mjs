@@ -155,7 +155,7 @@ function mount(Component, props) {
 
 let route = null;
 let requests = [];
-let stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true };
+let stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 // What the Host reports about the package: the version and project URL the page
 // displays. Kept separate from `stored` because it is read-only metadata.
 let about = { version: '9.9.9' };
@@ -199,7 +199,7 @@ let shortcutEdit = () => ({ status: 'saved' });
 const shortcutWrites = [];
 const registeredCommands = [];
 
-function install({ catalog, getShortcuts } = {}) {
+function install({ catalog, getShortcuts, models } = {}) {
 	const registrations = [];
 	// The picker reads the SAME catalog the composer selector uses.
 	const remote = {
@@ -216,6 +216,7 @@ function install({ catalog, getShortcuts } = {}) {
 				},
 		},
 	};
+	if (models !== undefined) remote.models = models;
 	const getRemote = () => remote;
 	const ctx = {
 		inject: ['slots', 'locale'],
@@ -288,6 +289,9 @@ async function test(name, fn) {
 }
 
 const settingsOf = (regs) => regs.find((r) => (r.options.name === 'settings.section'));
+const rowOf = (tree, id) => flatten(tree).find((n) => n.props?.['data-row'] === id);
+const selectOf = (tree, id) => flatten(rowOf(tree, id)).find((n) => n.props?.className === 'dsh-pe-select');
+const switchOf = (tree, id) => flatten(rowOf(tree, id)).find((n) => n.props?.role === 'switch');
 
 await test('the settings section is registered with a localized nav label', async () => {
 	const regs = install();
@@ -301,42 +305,42 @@ await test('the settings section is registered with a localized nav label', asyn
 
 await test('the page renders every option once settings load', async () => {
 	requests = [];
-	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true };
+	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 	const settings = settingsOf(install());
 	let tree = mount(settings.component, { t });
 	await sleep(0);
 	tree = render(settings.component, { t });
 
 	const rows = flatten(tree).filter((n) => n.props?.['data-row'] !== undefined);
-	assert.deepEqual(rows.map((r) => r.props['data-row']), ['model', 'ruleSet', 'context', 'images', 'files', 'shortcut']);
+	assert.deepEqual(rows.map((r) => r.props['data-row']), ['model', 'ruleSet', 'promptStyle', 'promptStructure', 'referenceProject', 'context', 'images', 'files', 'shortcut']);
 
 	const titles = flatten(tree).filter((n) => n.props?.className === 'dsh-pe-settingsTitle');
-	assert.equal(titles.length, 6, 'each row needs a title');
+	assert.equal(titles.length, 9, 'each row needs a title');
 
 	const hints = flatten(tree).filter((n) => n.props?.className === 'dsh-pe-settingsHint');
-	assert.equal(hints.length, 6, 'each row needs an explanatory sentence');
+	assert.equal(hints.length, 9, 'each row needs an explanatory sentence');
 	for (const hint of hints) {
 		assert.ok(typeof hint.children?.[0] === 'string' && hint.children[0].length > 0, 'hint text must not be empty');
 	}
 
 	// Five toggles plus the rule-set select: the select is a row, not a switch.
 	const switches = flatten(tree).filter((n) => n.props?.role === 'switch');
-	assert.equal(switches.length, 5, 'five toggles: model, context, images, files, shortcut');
+	assert.equal(switches.length, 6, 'six toggles: model, project, context, images, files, shortcut');
 	assert.equal(switches[0].props['aria-checked'], 'false', 'custom model is off by default');
-	assert.equal(switches[1].props['aria-checked'], 'true', 'context is on by default');
-	assert.equal(switches[2].props['aria-checked'], 'false', 'images is off by default');
-	assert.equal(switches[3].props['aria-checked'], 'true', 'file content is on by default');
-	assert.equal(switches[4].props['aria-checked'], 'false', 'the keyboard shortcut is off by default');
+	assert.equal(switchOf(tree, 'context').props['aria-checked'], 'true', 'context is on by default');
+	assert.equal(switchOf(tree, 'images').props['aria-checked'], 'false', 'images is off by default');
+	assert.equal(switchOf(tree, 'files').props['aria-checked'], 'true', 'file content is on by default');
+	assert.equal(switchOf(tree, 'shortcut').props['aria-checked'], 'false', 'the keyboard shortcut is off by default');
 });
 
 await test('the picker lists only owned models, grouped by provider', async () => {
-	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: true, referenceImages: false, referenceContext: true };
+	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: true, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 	const settings = settingsOf(install());
 	let tree = mount(settings.component, { t });
 	await sleep(0);
 	tree = render(settings.component, { t });
 
-	const select = flatten(tree).find((n) => n.props?.className === 'dsh-pe-select');
+	const select = selectOf(tree, 'model');
 	assert.ok(select, 'the picker must render');
 	// Two provider groups, each labelled with the provider display name.
 	const groups = flatten(select).filter((n) => n.type === 'optgroup');
@@ -348,34 +352,47 @@ await test('the picker lists only owned models, grouped by provider', async () =
 	assert.deepEqual(options.map((o) => o.children?.[0]), ['DeepSeek V4', 'conatus-free']);
 });
 
+await test('the picker prefers optional remote.models.catalog when available', async () => {
+	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: true, referenceImages: false, referenceContext: true, referenceProject: false };
+	const settings = settingsOf(install({
+		catalog: async () => { throw new Error('legacy catalog should not be called'); },
+		models: { catalog: async () => ({ ok: true, value: { groups: [{ id: 'new', name: 'New', models: [{ id: 'm', name: 'M' }] }] } }) },
+	}));
+	let tree = mount(settings.component, { t });
+	await sleep(0);
+	tree = render(settings.component, { t });
+	const select = selectOf(tree, 'model');
+	assert.deepEqual(flatten(select).filter((n) => n.type === 'option' && n.props.value !== '').map((n) => n.props.value), ['new\u0000m']);
+});
+
 await test('the picker is disabled while the custom-model switch is off', async () => {
-	stored = { enhanceProvider: 'p1', enhanceModel: 'm9', useCustomModel: false, referenceImages: false, referenceContext: true };
+	stored = { enhanceProvider: 'p1', enhanceModel: 'm9', useCustomModel: false, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 	const settings = settingsOf(install());
 	let tree = mount(settings.component, { t });
 	await sleep(0);
 	tree = render(settings.component, { t });
-	const select = flatten(tree).find((n) => n.props?.className === 'dsh-pe-select');
+	const select = selectOf(tree, 'model');
 	assert.equal(select.props.disabled, true, 'the picker must be inert until enabled');
 });
 
 await test('a saved model pin is shown as the selected option', async () => {
-	stored = { enhanceProvider: 'qiniu', enhanceModel: 'conatus-free', useCustomModel: true, referenceImages: false, referenceContext: true };
+	stored = { enhanceProvider: 'qiniu', enhanceModel: 'conatus-free', useCustomModel: true, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 	const settings = settingsOf(install());
 	let tree = mount(settings.component, { t });
 	await sleep(0);
 	tree = render(settings.component, { t });
-	const select = flatten(tree).find((n) => n.props?.className === 'dsh-pe-select');
+	const select = selectOf(tree, 'model');
 	assert.equal(select.props.value, 'qiniu\u0000conatus-free');
 });
 
 await test('choosing a model saves the provider and model pair', async () => {
 	requests = [];
-	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: true, referenceImages: false, referenceContext: true };
+	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: true, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 	const settings = settingsOf(install());
 	let tree = mount(settings.component, { t });
 	await sleep(0);
 	tree = render(settings.component, { t });
-	const select = flatten(tree).find((n) => n.props?.className === 'dsh-pe-select');
+	const select = selectOf(tree, 'model');
 	select.props.onChange({ target: { value: 'qiniu\u0000conatus-free' } });
 	await sleep(0);
 	tree = render(settings.component, { t });
@@ -385,12 +402,12 @@ await test('choosing a model saves the provider and model pair', async () => {
 
 await test('enabling the custom model saves only the switch', async () => {
 	requests = [];
-	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true };
+	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 	const settings = settingsOf(install());
 	let tree = mount(settings.component, { t });
 	await sleep(0);
 	tree = render(settings.component, { t });
-	flatten(tree).filter((n) => n.props?.role === 'switch')[0].props.onClick();
+	switchOf(tree, 'model').props.onClick();
 	await sleep(0);
 	const posts = requests.filter((r) => r.init?.method === 'POST');
 	assert.deepEqual(JSON.parse(posts[0].init.body), { useCustomModel: true });
@@ -398,14 +415,14 @@ await test('enabling the custom model saves only the switch', async () => {
 
 await test('toggling context saves exactly that field', async () => {
 	requests = [];
-	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true };
+	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 	const settings = settingsOf(install());
 	let tree = mount(settings.component, { t });
 	await sleep(0);
 	tree = render(settings.component, { t });
 
 	// Switch order: 0 = custom model, 1 = context, 2 = images.
-	flatten(tree).filter((n) => n.props?.role === 'switch')[1].props.onClick();
+	switchOf(tree, 'context').props.onClick();
 	await sleep(0);
 	tree = render(settings.component, { t });
 
@@ -413,24 +430,52 @@ await test('toggling context saves exactly that field', async () => {
 	assert.equal(posts.length, 1);
 	assert.deepEqual(JSON.parse(posts[0].init.body), { referenceContext: false });
 	// The page reflects the saved value after the round trip.
-	assert.equal(flatten(tree).filter((n) => n.props?.role === 'switch')[0].props['aria-checked'], 'false');
+	assert.equal(switchOf(tree, 'model').props['aria-checked'], 'false');
 });
 
 await test('toggling images saves exactly that field', async () => {
 	requests = [];
-	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true };
+	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 	const settings = settingsOf(install());
 	let tree = mount(settings.component, { t });
 	await sleep(0);
 	tree = render(settings.component, { t });
 
-	flatten(tree).filter((n) => n.props?.role === 'switch')[2].props.onClick();
+	switchOf(tree, 'images').props.onClick();
 	await sleep(0);
 	tree = render(settings.component, { t });
 
 	const posts = requests.filter((r) => r.init?.method === 'POST');
 	assert.deepEqual(JSON.parse(posts[0].init.body), { referenceImages: true });
-	assert.equal(flatten(tree).filter((n) => n.props?.role === 'switch')[1].props['aria-checked'], 'true');
+	assert.equal(switchOf(tree, 'context').props['aria-checked'], 'true');
+});
+
+await test('a late settings response cannot overwrite a newer save', async () => {
+	const original = globalThis.fetch;
+	const pending = [];
+	globalThis.fetch = async (url, init) => {
+		if (init?.method !== 'POST') return original(url, init);
+		return new Promise((resolve) => pending.push({ patch: JSON.parse(init.body), resolve }));
+	};
+	try {
+		stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
+		const settings = settingsOf(install());
+		let tree = mount(settings.component, { t });
+		await sleep(0);
+		tree = render(settings.component, { t });
+		switchOf(tree, 'context').props.onClick();
+		switchOf(tree, 'images').props.onClick();
+		assert.equal(pending.length, 2);
+		pending[1].resolve({ ok: true, status: 200, json: async () => ({ ok: true, values: { ...stored, referenceImages: true } }) });
+		await sleep(0);
+		pending[0].resolve({ ok: true, status: 200, json: async () => ({ ok: true, values: { ...stored, referenceContext: false } }) });
+		await sleep(0);
+		tree = render(settings.component, { t });
+		assert.equal(switchOf(tree, 'images').props['aria-checked'], 'true');
+		assert.equal(switchOf(tree, 'context').props['aria-checked'], 'true', 'late old response must not roll back the newer UI state');
+	} finally {
+		globalThis.fetch = original;
+	}
 });
 
 await test('a load failure is reported on the page', async () => {
@@ -456,7 +501,7 @@ await test('a refused save is reported inside the row that caused it', async () 
 	await sleep(0);
 	tree = render(settings.component, { t });
 
-	const rules = flatten(tree).filter((n) => n.props?.className === 'dsh-pe-select').at(-1);
+	const rules = selectOf(tree, 'ruleSet');
 	rules.props.onChange({ target: { value: 'workbuddy' } });
 	await sleep(0);
 	tree = render(settings.component, { t });
@@ -481,7 +526,7 @@ await test('the rule-set row explains all three playbooks and marks the two expe
 	tree = render(settings.component, { t });
 	const nodes = flatten(tree);
 
-	const select = nodes.filter((n) => n.props?.className === 'dsh-pe-select').at(-1);
+	const select = selectOf(nodes, 'ruleSet');
 	const labels = flatten(select).filter((n) => n.type === 'option').map((option) => option.children?.[0]);
 	assert.deepEqual(labels, ['settings.rules.legacy', 'settings.rules.intentFirst', 'settings.rules.workbuddy'],
 		'each playbook is labelled through the locale table');
@@ -520,57 +565,57 @@ await test('the rule-set row explains all three playbooks and marks the two expe
 
 await test('switching one control leaves the others untouched and usable', async () => {
 	requests = [];
-	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true };
+	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 	const settings = settingsOf(install());
 	let tree = mount(settings.component, { t });
 	await sleep(0);
 	tree = render(settings.component, { t });
 
-	const switches = () => flatten(tree).filter((n) => n.props?.role === 'switch');
+	const switches = (id) => switchOf(tree, id);
 
 	// 1. Turn the custom model on.
-	switches()[0].props.onClick();
+	switches('model').props.onClick();
 	await sleep(0);
 	tree = render(settings.component, { t });
 
 	// The sibling toggles must NOT be disabled while that save is in flight.
-	assert.equal(switches()[1].props.disabled, false, 'context must stay usable during another save');
-	assert.equal(switches()[2].props.disabled, false, 'images must stay usable during another save');
+	assert.equal(switches('context').props.disabled, false, 'context must stay usable during another save');
+	assert.equal(switches('images').props.disabled, false, 'images must stay usable during another save');
 
 	// 2. Turn images on 鈥?context must remain on.
-	switches()[2].props.onClick();
+	switches('images').props.onClick();
 	await sleep(0);
 	tree = render(settings.component, { t });
-	assert.equal(switches()[1].props['aria-checked'], 'true', 'context survives an images save');
-	assert.equal(switches()[2].props['aria-checked'], 'true');
-	assert.equal(switches()[0].props['aria-checked'], 'true', 'custom model survives later saves');
+	assert.equal(switches('context').props['aria-checked'], 'true', 'context survives an images save');
+	assert.equal(switches('images').props['aria-checked'], 'true');
+	assert.equal(switches('model').props['aria-checked'], 'true', 'custom model survives later saves');
 
 	// 3. Turn context off 鈥?the other two keep their values.
-	switches()[1].props.onClick();
+	switches('context').props.onClick();
 	await sleep(0);
 	tree = render(settings.component, { t });
-	assert.equal(switches()[0].props['aria-checked'], 'true', 'custom model survives a context save');
-	assert.equal(switches()[2].props['aria-checked'], 'true', 'images survive a context save');
-	assert.equal(switches()[1].props['aria-checked'], 'false');
+	assert.equal(switches('model').props['aria-checked'], 'true', 'custom model survives a context save');
+	assert.equal(switches('images').props['aria-checked'], 'true', 'images survive a context save');
+	assert.equal(switches('context').props['aria-checked'], 'false');
 });
 
 await test('each switch posts only its own field', async () => {
 	requests = [];
-	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true };
+	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 	const settings = settingsOf(install());
 	let tree = mount(settings.component, { t });
 	await sleep(0);
 	tree = render(settings.component, { t });
 
-	const click = async (index) => {
-		flatten(tree).filter((n) => n.props?.role === 'switch')[index].props.onClick();
+	const click = async (id) => {
+		switchOf(tree, id).props.onClick();
 		await sleep(0);
 		tree = render(settings.component, { t });
 	};
-	await click(0);
-	await click(2);
-	await click(1);
-	await click(3);
+	await click('model');
+	await click('images');
+	await click('context');
+	await click('files');
 
 	const bodies = requests.filter((r) => r.init?.method === 'POST').map((r) => JSON.parse(r.init.body));
 	assert.deepEqual(bodies[0], { useCustomModel: true }, 'a toggle must not carry sibling fields');
@@ -586,13 +631,13 @@ await test('each switch posts only its own field', async () => {
 // and save the exact provider/model pair on selection.
 
 await test('the picker is enabled once the custom model is on and lists every model', async () => {
-	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: true, referenceImages: false, referenceContext: true };
+	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: true, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 	const settings = settingsOf(install());
 	let tree = mount(settings.component, { t });
 	await sleep(0);
 	tree = render(settings.component, { t });
 
-	const select = flatten(tree).find((n) => n.props?.className === 'dsh-pe-select');
+	const select = selectOf(tree, 'model');
 	assert.ok(select, 'the picker must render');
 	assert.equal(select.props.disabled, false, 'the picker must be openable once enabled');
 
@@ -607,14 +652,14 @@ await test('the picker is enabled once the custom model is on and lists every mo
 
 await test('selecting each available model saves that exact pair', async () => {
 	requests = [];
-	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: true, referenceImages: false, referenceContext: true };
+	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: true, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 	const settings = settingsOf(install());
 	let tree = mount(settings.component, { t });
 	await sleep(0);
 	tree = render(settings.component, { t });
 
 	const pick = async (value) => {
-		const select = flatten(tree).find((n) => n.props?.className === 'dsh-pe-select');
+		const select = selectOf(tree, 'model');
 		select.props.onChange({ target: { value } });
 		await sleep(0);
 		tree = render(settings.component, { t });
@@ -628,17 +673,17 @@ await test('selecting each available model saves that exact pair', async () => {
 	assert.deepEqual(bodies[1], { enhanceProvider: 'qiniu', enhanceModel: 'conatus-free' });
 
 	// The selection is reflected back in the control.
-	const finalSelect = flatten(tree).find((n) => n.props?.className === 'dsh-pe-select');
+	const finalSelect = selectOf(tree, 'model');
 	assert.equal(finalSelect.props.value, 'qiniu\u0000conatus-free');
 });
 
 await test('a failed catalog load is visible, not a silently empty picker', async () => {
-	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: true, referenceImages: false, referenceContext: true };
+	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: true, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 	const settings = settingsOf(install({ catalog: { ok: false, error: { message: 'nope' } } }));
 	let tree = mount(settings.component, { t });
 	await sleep(0);
 	tree = render(settings.component, { t });
-	const select = flatten(tree).find((n) => n.props?.className === 'dsh-pe-select');
+	const select = selectOf(tree, 'model');
 	const placeholder = flatten(select).find((n) => n.type === 'option' && n.props.value === '');
 	assert.equal(placeholder.children?.[0], 'settings.model.loadError', 'the failure must be named in the picker');
 });
@@ -647,30 +692,30 @@ await test('a stored model stays visible while the switch is off', async () => {
 	// The switch applies the pin; it does not forget it. With the switch off and a
 	// stored choice, the picker must show that choice (not "none selected") so the
 	// user can see what will be applied when they turn it back on.
-	stored = { enhanceProvider: 'zai', enhanceModel: 'glm-5.3-flash', useCustomModel: false, referenceImages: false, referenceContext: true };
+	stored = { enhanceProvider: 'zai', enhanceModel: 'glm-5.3-flash', useCustomModel: false, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 	const settings = settingsOf(install());
 	let tree = mount(settings.component, { t });
 	await sleep(0);
 	tree = render(settings.component, { t });
 
-	const select = flatten(tree).find((n) => n.props?.className === 'dsh-pe-select');
+	const select = selectOf(tree, 'model');
 	assert.equal(select.props.value, 'zai\u0000glm-5.3-flash', 'the stored pin must be echoed even while disabled');
 	assert.equal(select.props.disabled, true, 'the control is inert while the switch is off');
 });
 
 await test('turning the switch on shows the stored model without re-picking', async () => {
 	requests = [];
-	stored = { enhanceProvider: 'zai', enhanceModel: 'glm-5.3-flash', useCustomModel: false, referenceImages: false, referenceContext: true };
+	stored = { enhanceProvider: 'zai', enhanceModel: 'glm-5.3-flash', useCustomModel: false, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 	const settings = settingsOf(install());
 	let tree = mount(settings.component, { t });
 	await sleep(0);
 	tree = render(settings.component, { t });
 
-	flatten(tree).filter((n) => n.props?.role === 'switch')[0].props.onClick();
+	switchOf(tree, 'model').props.onClick();
 	await sleep(0);
 	tree = render(settings.component, { t });
 
-	const select = flatten(tree).find((n) => n.props?.className === 'dsh-pe-select');
+	const select = selectOf(tree, 'model');
 	assert.equal(select.props.disabled, false, 'the picker is usable once the switch is on');
 	assert.equal(select.props.value, 'zai\u0000glm-5.3-flash', 'the previous choice is already selected');
 	const posts = requests.filter((r) => r.init?.method === 'POST').map((r) => JSON.parse(r.init.body));
@@ -678,7 +723,7 @@ await test('turning the switch on shows the stored model without re-picking', as
 });
 
 await test('every settings row carries a plain-language title', async () => {
-	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true };
+	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 	const regs = install();
 	const settings = settingsOf(regs);
 	// Assert on structure and locale KEYS, not on literal copy: hard-coding the wording
@@ -707,7 +752,7 @@ await test('every settings row carries a plain-language title', async () => {
 	await sleep(0);
 	tree = render(settings.component, { t });
 	const titles = flatten(tree).filter((n) => n.props?.className === 'dsh-pe-settingsTitle');
-	assert.equal(titles.length, 6);
+	assert.equal(titles.length, 9);
 });
 
 // --- version line and project link -----------------------------------------
@@ -716,7 +761,7 @@ await test('the page shows the version the Host reports', async () => {
 	// The version must come from the package manifest via the Host, never be
 	// hard-coded in the client.
 	about = { version: '9.9.9' };
-	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true };
+	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 	const settings = settingsOf(install());
 	let tree = mount(settings.component, { t });
 	await sleep(0);
@@ -729,7 +774,7 @@ await test('the page shows the version the Host reports', async () => {
 
 await test('the context row explains the blue dot in the same hint', async () => {
 	// One line, merged into the existing hint 鈥?not a second paragraph.
-	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true };
+	stored = { enhanceProvider: '', enhanceModel: '', useCustomModel: false, referenceImages: false, referenceContext: true, referenceProject: false, promptStyle: 'balanced', promptStructure: 'auto' };
 	const settings = settingsOf(install());
 	let tree = mount(settings.component, { t });
 	await sleep(0);
@@ -1065,7 +1110,7 @@ await test('a stored custom rule appears as custom:<id> in the select, and only 
 	tree = render(settings.component, { t });
 	const nodes = flatten(tree);
 
-	const select = nodes.filter((n) => n.props?.className === 'dsh-pe-select').at(-1);
+	const select = selectOf(nodes, 'ruleSet');
 	const optionValues = flatten(select).filter((n) => n.type === 'option').map((option) => option.props?.value);
 	assert.deepEqual(optionValues, ['legacy', 'intent-first', 'workbuddy', 'custom:c1'], 'the stored rule is offered by id');
 	assert.equal(select.props.value, 'custom:c1', 'the select shows the stored selection');
@@ -1123,7 +1168,7 @@ await test('deleting the rule in use posts both keys once; deleting an idle one 
 	assert.equal(body.ruleSet, 'legacy', 'the selection falls back inside the same write');
 
 	// --- case 2: the select no longer offers the deleted rule -----------------
-	const select = flatten(tree).filter((n) => n.props?.className === 'dsh-pe-select').at(-1);
+	const select = selectOf(tree, 'ruleSet');
 	const optionValues = flatten(select).filter((n) => n.type === 'option').map((option) => option.props?.value);
 	assert.deepEqual(optionValues, ['legacy', 'intent-first', 'workbuddy', 'custom:c2'], 'the deleted option is gone');
 	assert.equal(select.props.value, 'legacy', 'the shown selection equals the fallback the Host stored');
@@ -1184,7 +1229,7 @@ await test('disabling the rule in use falls back in one write; disabling an idle
 	assert.equal(storedList[0].enabled, false, 'the rule is stored as disabled');
 	assert.equal(storedList[1].enabled, true, 'the other rule is untouched');
 
-	const select = flatten(tree).filter((n) => n.props?.className === 'dsh-pe-select').at(-1);
+	const select = selectOf(tree, 'ruleSet');
 	const optionValues = flatten(select).filter((n) => n.type === 'option').map((option) => option.props?.value);
 	assert.deepEqual(optionValues, ['legacy', 'intent-first', 'workbuddy', 'custom:c2'], 'a disabled rule leaves the dropdown');
 	assert.equal(select.props.value, 'legacy', 'the shown selection equals the fallback the Host stored');
@@ -1234,7 +1279,7 @@ await test('the custom-rule entry is visible in the rule row and outside the col
 
 	// No new card and no new row: the page still has exactly the same six rows.
 	const rows = nodes.filter((n) => n.props?.['data-row'] !== undefined);
-	assert.deepEqual(rows.map((r) => r.props['data-row']), ['model', 'ruleSet', 'context', 'images', 'files', 'shortcut']);
+	assert.deepEqual(rows.map((r) => r.props['data-row']), ['model', 'ruleSet', 'promptStyle', 'promptStructure', 'referenceProject', 'context', 'images', 'files', 'shortcut']);
 	assert.equal(flatten(rowNode).filter((n) => n.props?.className === 'dsh-pe-addRuleBadge').length, 0, 'no badge while there are zero rules');
 });
 
@@ -1318,7 +1363,7 @@ await test('saving from the modal closes it and selects the new custom rule', as
 
 	const nodes = flatten(tree);
 	assert.equal(nodes.some((n) => n.props?.className === 'dsh-pe-modalOverlay'), false, 'the modal closes after a successful save');
-	const select = nodes.filter((n) => n.props?.className === 'dsh-pe-select').at(-1);
+	const select = selectOf(nodes, 'ruleSet');
 	assert.match(String(select.props.value), /^custom:c/u, 'the select switches to the new rule');
 	const saved = JSON.parse(stored.customRules);
 	assert.equal(saved.length, 1, 'the rule is stored');
@@ -1435,7 +1480,7 @@ await test('a selection whose rule is gone stays visible instead of showing a bu
 	mount(settings.component, { t });
 	await sleep(0);
 	const tree = render(settings.component, { t });
-	const select = flatten(tree).filter((n) => n.props?.className === 'dsh-pe-select').at(-1);
+	const select = selectOf(tree, 'ruleSet');
 	assert.equal(select.props.value, 'custom:gone', 'the stored selection is kept, not silently swapped');
 	const dead = flatten(select).find((n) => n.type === 'option' && n.props?.value === 'custom:gone');
 	assert.ok(dead !== undefined, 'the dead selection gets an option of its own');
@@ -1456,8 +1501,7 @@ await test('a select that reports the value it already holds writes nothing', as
 	await sleep(0);
 	let tree = render(settings.component, { t });
 	const posts = () => requests.filter((entry) => entry.init?.method === 'POST');
-	const select = () => flatten(render(settings.component, { t }))
-		.filter((n) => n.props?.className === 'dsh-pe-select').at(-1);
+	const select = () => selectOf(render(settings.component, { t }), 'ruleSet');
 
 	select().props.onChange({ target: { value: 'custom:c1' } });
 	await sleep(0);
