@@ -1043,9 +1043,10 @@ function safeProjectPath(value) {
   return !PROJECT_SENSITIVE.test(value) && !PROJECT_NOISE.test(value);
 }
 function redactProjectText(text) {
-  return String(text ?? '')
-    .replace(/(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{16,})/gu, '[redacted-token]')
-    .replace(/([A-Za-z_][A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)\s*[:=]\s*)[^\s,;]+/giu, '$1[redacted]');
+	return String(text ?? '')
+		.replace(/(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{16,})/gu, '[redacted-token]')
+		.replace(/(["'`])(?:password|passphrase|api[_-]?key|access[_-]?token|auth[_-]?token|secret|private[_-]?key)\1\s*:\s*(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^,}\n]+)/giu, '$1[redacted]$1')
+		.replace(/((?:["'`])?[A-Za-z_][A-Za-z0-9_-]*(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)[A-Za-z0-9_-]*(?:["'`])?\s*[:=]\s*)(?:["'][^"']*["']|[^\s,;)}\]]+)/giu, '$1"[redacted]"');
 }
 async function collectProjectContext(scope, sessionId, draft, signal) {
   const files = scope.get('workspaceFiles');
@@ -1081,22 +1082,37 @@ async function collectProjectContext(scope, sessionId, draft, signal) {
       .slice(0, 8)
       .map((skill) => ({ name: skill.name, description: skill.description ?? '' }));
     const parts = [];
-    if (skillMatches.length > 0) {
-      parts.push(`SKILLS\n${skillMatches.map((skill) => `/${skill.name} — ${skill.description}`).join('\n')}`);
-    }
     let used = 0;
     let truncated = Boolean(listing?.truncated);
+    if (skillMatches.length > 0) {
+      const block = `SKILLS\n${skillMatches.map((skill) => `/${skill.name} — ${skill.description}`).join('\n')}`;
+      const clipped = block.slice(0, PROJECT_CONTEXT_MAX_CHARS);
+      parts.push(clipped);
+      used = clipped.length;
+      truncated ||= clipped.length < block.length;
+    }
+    const usedFiles = [];
     for (const relative of chosen.slice(0, 6)) {
       const page = await files.read(fileScope, relative, { offset: 0, limit: 80 }, signal).catch(() => null);
       const text = redactProjectText(page?.text ?? '').trim();
       if (!text) continue;
       const clipped = text.length > PROJECT_FILE_MAX_CHARS ? `${text.slice(0, PROJECT_FILE_MAX_CHARS)}\n…[truncated]` : text;
       const block = `FILE ${relative}\n${clipped}`;
-      if (used + block.length > PROJECT_CONTEXT_MAX_CHARS) { truncated = true; break; }
+      const separator = parts.length > 0 ? 2 : 0;
+      const remaining = PROJECT_CONTEXT_MAX_CHARS - used - separator;
+      if (remaining <= 0) { truncated = true; break; }
+      if (block.length > remaining) {
+        parts.push(block.slice(0, remaining));
+        usedFiles.push(relative);
+        used += separator + remaining;
+        truncated = true;
+        break;
+      }
       parts.push(block);
-      used += block.length;
+      usedFiles.push(relative);
+      used += separator + block.length;
     }
-    return { text: parts.join('\n\n'), files: chosen.slice(0, 6), skills: skillMatches.map((skill) => skill.name), truncated };
+    return { text: parts.join('\n\n'), files: usedFiles, skills: skillMatches.map((skill) => skill.name), truncated };
   } catch {
     return { text: '', files: [], skills: [], truncated: false };
   }

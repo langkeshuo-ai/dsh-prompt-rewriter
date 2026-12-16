@@ -878,6 +878,24 @@ await test('project skills are matched by draft terms and returned as metadata',
 	assert.match(userTurn(onlyCall(llm)), /\/frontend-design/u);
 });
 
+await test('project context redacts quoted secret keys and counts skills in the budget', async () => {
+	const llm = fakeLlm({ textParts: ['x'] });
+	const projectFiles = {
+		scopeOf: async () => ({ id: 'scope' }),
+		list: async () => ({ entries: [{ type: 'file', name: 'README.md' }, { type: 'file', name: 'package.json' }] }),
+		read: async (_scope, name) => ({ text: name === 'README.md' ? '"password": "do-not-send"\napi_key: leaked' : '# safe', eof: true }),
+	};
+	const projectSkills = { list: async () => [{ name: 'frontend-design', description: 'x'.repeat(8000) }] };
+	const { ctx, routes } = makeCtx({ llm, projectFiles, projectSkills });
+	plugin.apply(ctx, { referenceProject: true });
+	const result = await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: 'frontend design' });
+	assert.equal(result.json.ok, true);
+	const sent = userTurn(onlyCall(llm));
+	assert.equal(sent.includes('do-not-send'), false);
+	assert.equal(sent.includes('leaked'), false);
+	assert.ok(sent.length <= 12000 + 2000, 'prompt context remains bounded after framing');
+});
+
 await test('project context failures fall back without blocking enhancement', async () => {
 	const llm = fakeLlm({ textParts: ['x'] });
 	const projectFiles = {
