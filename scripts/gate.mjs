@@ -17,6 +17,9 @@ const check = (name, ok, detail = '') => {
 
 // --- 1. tarball contents match the current sources -------------------------
 const pkg = JSON.parse(fs.readFileSync(`${BUNDLE}/package.json`, 'utf8'));
+const lock = JSON.parse(fs.readFileSync(`${BUNDLE}/package-lock.json`, 'utf8'));
+check('lockfile root version matches manifest', lock.version === pkg.version && lock.packages?.['']?.version === pkg.version,
+	`manifest ${pkg.version}; lock ${lock.version}; root ${lock.packages?.['']?.version}`);
 // GATE_TGZ lets a release run gate a tarball packed elsewhere (CI, temp dir)
 // without dropping a build artefact into the checkout.
 const tgzPath = process.env.GATE_TGZ ?? `${BUNDLE}/dist/dsh-prompt-rewriter-${pkg.version}.tgz`;
