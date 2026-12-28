@@ -1,0 +1,209 @@
+#!/usr/bin/env node
+/**
+ * Artefact gate for the merged all-in-one package.
+ *
+ * Run after `npm run pack` (from merged/):
+ *   node scripts/gate.mjs
+ * or from the repository root:
+ *   npm run gate:merged
+ *
+ * Env: GATE_TGZ=/path/to/tgz to check a tarball packed elsewhere.
+ */
+import { execFileSync } from 'node:child_process'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import zlib from 'node:zlib'
+
+const BUNDLE = path.resolve(import.meta.dirname, '..')
+const REPO = path.resolve(BUNDLE, '..')
+let failures = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`)
+  if (!ok) failures += 1
+}
+
+const pkg = JSON.parse(fs.readFileSync(`${BUNDLE}/package.json`, 'utf8'))
+const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u
+check('version is valid semver', SEMVER.test(pkg.version), pkg.version)
+check('package name unchanged', pkg.name === 'dsh-prompt-rewriter', pkg.name)
+
+// --- 1. tarball exists and matches sources ---------------------------------
+const tgzCandidates = [
+  process.env.GATE_TGZ,
+  `${REPO}/dist/dsh-prompt-rewriter-${pkg.version}.tgz`,
+  `${BUNDLE}/dist/dsh-prompt-rewriter-${pkg.version}.tgz`,
+].filter(Boolean)
+const tgzPath = tgzCandidates.find((candidate) => fs.existsSync(candidate)) ?? tgzCandidates[0]
+check('tarball exists for current version', fs.existsSync(tgzPath), tgzPath)
+const tar = fs.existsSync(tgzPath) ? zlib.gunzipSync(fs.readFileSync(tgzPath)) : Buffer.alloc(0)
+// Minimal tar reader: handles ustar prefix, PAX extended headers and GNU long names.
+const entries = new Map()
+const cstr = (buffer) => buffer.toString('utf8').replace(/\0.*$/u, '')
+let nextPath = null
+for (let offset = 0; offset + 512 <= tar.length;) {
+  const header = tar.subarray(offset, offset + 512)
+  if (header.every((byte) => byte === 0)) break
+  const size = parseInt(cstr(header.subarray(124, 136)).trim() || '0', 8)
+  const type = String.fromCharCode(header[156] || 48)
+  const body = tar.subarray(offset + 512, offset + 512 + size)
+  offset += 512 + Math.ceil(size / 512) * 512
+  if (type === 'x' || type === 'g') {
+    const text = body.toString('utf8')
+    let cursor = 0
+    while (cursor < text.length) {
+      const space = text.indexOf(' ', cursor)
+      if (space < 0) break
+      const length = parseInt(text.slice(cursor, space), 10)
+      if (!length) break
+      const record = text.slice(space + 1, cursor + length - 1)
+      const eq = record.indexOf('=')
+      if (eq > 0 && record.slice(0, eq) === 'path' && type === 'x') nextPath = record.slice(eq + 1)
+      cursor += length
+    }
+    continue
+  }
+  if (type === 'L') { nextPath = cstr(body); continue }
+  if (type === '5') continue
+  let name = cstr(header.subarray(0, 100))
+  const prefix = cstr(header.subarray(345, 500))
+  if (prefix) name = `${prefix}/${name}`
+  if (nextPath) { name = nextPath; nextPath = null }
+  name = name.replace(/^\.\//u, '').replace(/^package\//u, '')
+  if (name) entries.set(name, body)
+}
+const sha = (buffer) => crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 16)
+const names = [...entries.keys()]
+const shipped = new Set(names)
+
+const mustMatchDisk = [
+  'package.json', 'index.js', 'client.js', 'cordis.patch.yml', 'locale/zh.json', 'locale/en.json',
+  'components/prompt-rewriter/index.js', 'components/prompt-rewriter/legacy-rules.mjs',
+  'components/prompt-rewriter/intent-first-rules.mjs', 'components/prompt-rewriter/workbuddy-rules.mjs',
+  'components/ask-guide/ask-guide-host.js', 'components/claude-style/package.json',
+  'components/claude-style/lib/host/index.js', 'components/claude-style/lib/host/routes.js',
+  'components/claude-style/lib/host/settings.js', 'components/claude-style/lib/host/paths.js',
+  'components/claude-style/lib/prices.json', 'components/claude-style/lib/peakrate-catalog.json',
+  'components/claude-style/lib/model-descriptions.json',
+  'LICENSE', 'LICENSE.claude-style', 'LICENSE.ask-guide', 'LICENSE.prompt-rewriter',
+  'NOTICE.md', 'NOTICE.prompt-rewriter.md', 'CHANGELOG.md', 'README.md',
+  'docs/MAINTENANCE.md', 'VERSIONING.md',
+  'components/claude-style/docs/NOTICE.md', 'components/claude-style/docs/THIRD_PARTY_NOTICES.md',
+  'components/claude-style/packages/client/src/features/sodium/LICENSE',
+  'components/claude-style/packages/client/src/features/composer-markdown/LICENSE-dompurify',
+  'components/claude-style/packages/client/src/features/composer-markdown/LICENSE-katex',
+  'components/claude-style/packages/client/src/features/composer-markdown/LICENSE-marked',
+  'components/claude-style/packages/client/src/features/composer-markdown/LICENSE-marked-katex-extension',
+  'components/claude-style/packages/client/src/features/mascot/LICENSE-fflate',
+  'components/claude-style/packages/client/src/features/chat-wait/LICENSE-corner-dots',
+]
+const mismatched = mustMatchDisk.filter((file) => {
+  const inTar = entries.get(file)
+  const onDisk = fs.existsSync(`${BUNDLE}/${file}`) ? fs.readFileSync(`${BUNDLE}/${file}`) : undefined
+  return inTar === undefined || onDisk === undefined || sha(inTar) !== sha(onDisk)
+})
+check('key tarball files match sources', mismatched.length === 0, mismatched.join(', ') || `${mustMatchDisk.length} files`)
+
+// --- 2. publish whitelist ---------------------------------------------------
+check('no node_modules in tarball', !names.some((name) => name.includes('node_modules')))
+check('no dist/ or scratch in tarball', !names.some((name) => /(^|\/)(dist|\.tmp|\.gate)\//u.test(name) || /\.tgz$/u.test(name)))
+const ALWAYS_SHIPPED = ['package.json', 'README.md', 'LICENSE']
+const toRegExp = (pattern) =>
+  new RegExp('^' + pattern.split('*').map((part) => part.replace(/[.+^${}()|[\]\\]/g, '\\$&')).join('.*') + '$')
+const declared = pkg.files ?? []
+const matchers = declared.map((pattern) => toRegExp(pattern.replace(/^\.\//u, '')))
+const missingDeclared = declared.filter((_, index) => !names.some((name) => matchers[index].test(name)))
+check('every files[] entry ships', missingDeclared.length === 0, missingDeclared.join(', ') || `${declared.length} entries`)
+const allowed = (name) => ALWAYS_SHIPPED.includes(name) || matchers.some((matcher) => matcher.test(name))
+const extras = names.filter((name) => !allowed(name))
+check('no undeclared files in tarball', extras.length === 0, extras.join(', ') || 'clean')
+
+// --- 3. every relative import resolves, is declared and is shipped ---------
+const IMPORT_RE = /(?:^|\n)[ \t]*(?:import|export)[^'"\n]*?from[ \t]*['"]([^'"]+)['"]/gu
+const edges = []
+const visited = new Set()
+const walk = (file) => {
+  if (visited.has(file)) return
+  visited.add(file)
+  const source = fs.readFileSync(`${BUNDLE}/${file}`, 'utf8')
+  for (const match of source.matchAll(IMPORT_RE)) {
+    const specifier = match[1]
+    if (!specifier.startsWith('./') && !specifier.startsWith('../')) continue
+    const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier))
+    edges.push({ from: file, target })
+    if (fs.existsSync(`${BUNDLE}/${target}`)) walk(target)
+  }
+}
+walk('index.js')
+const dangling = edges.filter((edge) => !fs.existsSync(`${BUNDLE}/${edge.target}`))
+check('every relative import resolves on disk', dangling.length === 0, dangling.map((edge) => `${edge.from} -> ${edge.target}`).join(', ') || `${edges.length} edges`)
+const unlisted = edges.filter((edge) => !matchers.some((matcher) => matcher.test(edge.target)))
+check('every relative import is listed in files[]', unlisted.length === 0, unlisted.map((edge) => edge.target).join(', ') || `${edges.length} edges`)
+const offArtefact = edges.filter((edge) => !shipped.has(edge.target))
+check('every relative import ships in the tarball', offArtefact.length === 0, offArtefact.map((edge) => edge.target).join(', ') || `${edges.length} edges`)
+
+// --- 4. runtime assets that are read with fs, not imported -----------------
+const runtimeAssets = [
+  'components/claude-style/lib/prices.json',
+  'components/claude-style/lib/peakrate-catalog.json',
+  'components/claude-style/lib/model-descriptions.json',
+  'components/claude-style/lib/claude-mark.svg',
+  'components/claude-style/lib/assets/012cc14e9f0e.png',
+  'components/claude-style/lib/fonts/JetBrainsMonoVariable.woff2',
+  'components/claude-style/package.json',
+]
+const missingAssets = runtimeAssets.filter((file) => !shipped.has(file))
+check('runtime assets (json / fonts / assets) ship', missingAssets.length === 0, missingAssets.join(', ') || `${runtimeAssets.length} checked`)
+const claudePkg = JSON.parse(fs.readFileSync(`${BUNDLE}/components/claude-style/package.json`, 'utf8'))
+check('claude-style component package.json keeps its dsh field', claudePkg.dsh !== undefined, 'packageRoot() depends on it')
+
+// --- 5. one row, one client module, chunks beside client.js ----------------
+const cordis = fs.readFileSync(`${BUNDLE}/cordis.patch.yml`, 'utf8')
+check('exactly one merged Loader row', (cordis.match(/- id: dsh-prompt-rewriter/g) || []).length === 1)
+check('no standalone claude-style / Ask Guide rows', !/- id: (dsh-claude-style|dsh-help-me-to-ask)/u.test(cordis))
+
+const clientSource = fs.readFileSync(`${BUNDLE}/client.js`, 'utf8')
+check('client registers exactly one module', (clientSource.match(/window\.__ModuleLoader__\.load\(/g) || []).length === 1)
+check('client module id is dsh-prompt-rewriter', clientSource.includes("id: 'dsh-prompt-rewriter'"))
+for (const marker of ['const __rewriter = (() => {', 'const __askGuide = (() => {', 'const __claudeStyle = (() => {']) {
+  check(`client embeds ${marker}`, clientSource.includes(marker))
+}
+check('client embeds claude-style markup hooks', clientSource.includes('data-dsh-claude-style'))
+const referencedChunks = [...new Set([...clientSource.matchAll(/chunk:"(client\.[^"]+\.js)"/g)].map((m) => m[1]))].sort()
+check('claude-style chunks discovered', referencedChunks.length >= 9, referencedChunks.join(', '))
+const chunkProblems = []
+for (const name of referencedChunks) {
+  if (!shipped.has(name)) { chunkProblems.push(`not shipped: ${name}`); continue }
+  const head = fs.readFileSync(`${BUNDLE}/${name}`, 'utf8').slice(0, 400)
+  if (!head.includes('id: "dsh-prompt-rewriter"')) chunkProblems.push(`${name}: old id`)
+  if (!head.includes(`chunk: "${name}"`)) chunkProblems.push(`${name}: chunk name mismatch`)
+  if (sha(entries.get(name)) !== sha(fs.readFileSync(`${BUNDLE}/${name}`))) chunkProblems.push(`${name}: tar mismatch`)
+}
+check('every chunk sits beside client.js under the merged id', chunkProblems.length === 0, chunkProblems.join('; ') || `${referencedChunks.length} chunks`)
+const strayChunks = names.filter((name) => /^client\.[^/]+\.js$/u.test(name) && !referencedChunks.includes(name))
+check('no stale chunks at package root', strayChunks.length === 0, strayChunks.join(', ') || 'clean')
+
+// --- 6. local customisation markers (fork policy) --------------------------
+check('no upstream changelog/star/feedback entries', !/settings\.(changelog|star|feedback)/u.test(clientSource))
+const localeText = fs.readFileSync(`${BUNDLE}/locale/zh.json`, 'utf8') + fs.readFileSync(`${BUNDLE}/locale/en.json`, 'utf8')
+check('locale has no upstream promotion entries', !/changelog|点个 Star|提 issue/u.test(localeText))
+
+// --- 7. changelog and docs --------------------------------------------------
+const changelog = fs.readFileSync(`${BUNDLE}/CHANGELOG.md`, 'utf8')
+check('CHANGELOG has an entry for this version', changelog.includes(`## [${pkg.version}]`), pkg.version)
+check('maintenance rules are shipped', fs.statSync(`${BUNDLE}/docs/MAINTENANCE.md`).size > 3000, `${fs.statSync(`${BUNDLE}/docs/MAINTENANCE.md`).size} bytes`)
+
+// --- 8. generated artefacts are reproducible --------------------------------
+try {
+  execFileSync(process.execPath, [path.join(REPO, 'scripts', 'build-merged.mjs'), '--check'], { cwd: BUNDLE, stdio: 'pipe' })
+  check('merged/ matches a fresh build from components', true)
+} catch (error) {
+  check('merged/ matches a fresh build from components', false, String(error.stderr || error.message).trim().split('\n')[0])
+}
+
+console.log('')
+if (failures > 0) {
+  console.log(`${failures} check(s) failed`)
+  process.exit(1)
+}
+console.log('ALL MERGED ARTEFACT CHECKS PASSED')

@@ -1,0 +1,73 @@
+# dsh-prompt-rewriter（一体化合并包）
+
+一个包、一条 Loader 行，同时提供三套能力：
+
+| 组件 | 来源 | 作用 |
+|---|---|---|
+| **Prompt Rewriter** | 本仓库根目录（上游 fork `1.9.1-dev.1` + 本地修复） | 输入框旁一键原地增强提示词；规则集快捷切换（徽标 / 右键 / `Ctrl+J`）；上下文、图片、附件、项目文件参考 |
+| **Ask Guide** | `components/ask-guide/`（`dsh-help-me-to-ask@1.0.5` 定制版） | 新会话首条消息过于宽泛时先发澄清卡，回答后生成任务简报；首条消息前拦截，不额外消耗对话 token |
+| **Claude Code Style** | `components/claude-style/`（`dsh-claude-style@0.24.0`） | Claude Code Desktop 风格主题：暖色/深色配色、模型选择器、思考强度、权限切换、统计栏、账户抽屉、Sodium 渲染引擎、吉祥物等 |
+
+> 本目录 `merged/` 才是**可安装的一体化包**；仓库根目录是 Prompt Rewriter 组件源码（便于继续同步上游与跑它自己的测试）。构建与维护规则见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
+
+## 打包与安装
+
+在仓库根目录执行：
+
+```sh
+node scripts/build-merged.mjs      # 从三个组件生成 merged/client.js、chunks 与 merged/components/**
+npm run test:merged                # 合并包测试（客户端沙箱 + Host 路由/Config）
+npm run pack:merged                # 生成 dist/dsh-prompt-rewriter-2.1.0-local.1.tgz
+npm run gate:merged                # 产物门禁（tarball、清单、导入图、许可、标记、可复现）
+```
+
+也可以进入 `merged/` 单独执行：
+
+```sh
+cd merged
+npm run check && npm test && npm run pack && npm run gate
+```
+
+安装到 DSH desktop profile：
+
+```sh
+dsh plugin --profile desktop add <仓库>/dist/dsh-prompt-rewriter-2.1.0-local.1.tgz
+```
+
+安装后**完整重启 DSH**（Host 入口与路由变化不会热更新）。从「独立 `dsh-claude-style` + 旧合并包」迁移的步骤、profile 配置合并方式与回滚办法，见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md) 的「安装与迁移」一节。
+
+## 配置
+
+所有设置都在 profile 的 `cordis.patch.yml` 里同一条 `dsh-prompt-rewriter` 行下，由 `merged/index.js` 动态合并三个组件的 `Config`（共 113 个字段）：
+
+- Prompt Rewriter：`useCustomModel`、`enhanceProvider`、`enhanceModel`、`referenceImages`、`referenceFiles`、`referenceContext`、`shortcutEnabled`、`ruleSet`、`promptStyle`、`promptStructure`、`referenceProject`、`customRules`
+- Ask Guide：`enabled`（Ask Guide 总开关，**不是** Claude Style 的开关）、`triggerMode`、`maxClarifyRounds`、`watchTurns`、`briefConfirm`、`soundAlert`、`brainProvider`、`brainModel`、`brainEffort`、`cardClaimWaitMs`
+- Claude Code Style：`brand`、`palette`、`typeface`、`sodium`、`homeLayout`、`messageActions`、`sessionPanel`、`billingCurrency`、`rewindCheckpoints` 等 91 个字段（完整列表由 `components/claude-style/lib/host/settings.js` 的 `PREFS` 决定）
+
+**不要**再为 `dsh-claude-style` / `ui-skin-claude-style` / `dsh-help-me-to-ask` 保留独立行：路由与钩子会重复注册。
+
+## 内部结构
+
+```
+merged/
+├─ index.js              Host 入口：合并 Config，依次调用三个组件的 apply
+├─ client.js             生成物：三个浏览器工厂合成一个模块（id dsh-prompt-rewriter）
+├─ client.*.js           生成物：Claude Style 的 9 个特性 chunk（注册 id 已改写）
+├─ components/           生成物：三个组件的运行期文件（prompt-rewriter 只带 host/rules）
+├─ cordis.patch.yml      唯一一行：id/name 均为 dsh-prompt-rewriter
+├─ package.json          合并包清单（files 白名单、dsh.client、engines）
+├─ locale/               合并后的插件标题与描述
+├─ skin.json             皮肤元数据（wiring.id 指向 dsh-prompt-rewriter）
+├─ docs/MAINTENANCE.md   更新维护规则（必读）
+├─ tests/                合并包测试
+└─ scripts/gate.mjs      合并包产物门禁
+```
+
+`merged/client.js`、`merged/client.*.js`、`merged/components/**` 都是 `node scripts/build-merged.mjs` 的生成物，**不要手改**；改组件后重新构建。
+
+## 许可
+
+- 合并包整体按 MIT 分发（`LICENSE`）。
+- Prompt Rewriter：MIT，含 `dsh-status-rotator` 尾迹轮廓（MIT）与不属于 MIT 的品牌图形，见 `NOTICE.prompt-rewriter.md`。
+- Ask Guide：MIT，见 `LICENSE.ask-guide`。
+- Claude Code Style：MIT（Copyright (c) 2026 Nwflower），**但 Sodium 渲染引擎按 PolyForm Shield License 1.0.0 授权**，见 `LICENSE.claude-style`、`components/claude-style/docs/NOTICE.md`、`components/claude-style/packages/client/src/features/sodium/LICENSE`；第三方组件见 `components/claude-style/docs/THIRD_PARTY_NOTICES.md`。

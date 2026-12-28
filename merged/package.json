@@ -1,0 +1,140 @@
+{
+	"name": "dsh-prompt-rewriter",
+	"version": "2.1.0-local.1",
+	"description": "All-in-one DeepSeek Harness plugin: Prompt Rewriter + Ask Guide + Claude Code Style in one package and one Loader row.",
+	"type": "module",
+	"icon": "icon.svg",
+	"exports": {
+		".": "./index.js",
+		"./client": "./client.js",
+		"./locale/*": "./locale/*",
+		"./icon": "./icon.svg"
+	},
+	"files": [
+		"index.js",
+		"client.js",
+		"client.*.js",
+		"cordis.patch.yml",
+		"locale/*.json",
+		"icon.svg",
+		"skin.json",
+		"components/prompt-rewriter/index.js",
+		"components/prompt-rewriter/legacy-rules.mjs",
+		"components/prompt-rewriter/intent-first-rules.mjs",
+		"components/prompt-rewriter/workbuddy-rules.mjs",
+		"components/ask-guide/ask-guide-host.js",
+		"components/ask-guide/LICENSE.ask-guide",
+		"components/claude-style/package.json",
+		"components/claude-style/LICENSE",
+		"components/claude-style/README.md",
+		"components/claude-style/lib/host/*.js",
+		"components/claude-style/lib/assets/*",
+		"components/claude-style/lib/fonts/*",
+		"components/claude-style/lib/claude-mark.svg",
+		"components/claude-style/lib/model-descriptions.json",
+		"components/claude-style/lib/peakrate-catalog.json",
+		"components/claude-style/lib/prices.json",
+		"components/claude-style/docs/NOTICE.md",
+		"components/claude-style/docs/THIRD_PARTY_NOTICES.md",
+		"components/claude-style/docs/MASCOT-PACKS.md",
+		"components/claude-style/docs/CHANGELOG.md",
+		"components/claude-style/packages/client/src/features/sodium/LICENSE",
+		"components/claude-style/packages/client/src/features/composer-markdown/LICENSE-dompurify",
+		"components/claude-style/packages/client/src/features/composer-markdown/LICENSE-katex",
+		"components/claude-style/packages/client/src/features/composer-markdown/LICENSE-marked",
+		"components/claude-style/packages/client/src/features/composer-markdown/LICENSE-marked-katex-extension",
+		"components/claude-style/packages/client/src/features/mascot/LICENSE-fflate",
+		"components/claude-style/packages/client/src/features/chat-wait/LICENSE-corner-dots",
+		"LICENSE",
+		"LICENSE.prompt-rewriter",
+		"LICENSE.ask-guide",
+		"LICENSE.claude-style",
+		"NOTICE.md",
+		"NOTICE.prompt-rewriter.md",
+		"CHANGELOG.md",
+		"README.md",
+		"docs/MAINTENANCE.md",
+		"VERSIONING.md",
+		"AUTHORS"
+	],
+	"dsh": {
+		"engines": {
+			"dsh": ">=0.2.2-rc.3"
+		},
+		"bundle": {
+			"patch": "./cordis.patch.yml"
+		},
+		"client": {
+			"platform": "web",
+			"immediately": true,
+			"inject": [
+				"@deepseek-ai/dsh-client-ui-conversation",
+				"@deepseek-ai/dsh-client-locale",
+				"@deepseek-ai/dsh-client-ui-settings"
+			]
+		}
+	},
+	"keywords": [
+		"deepseek-harness",
+		"dsh",
+		"cordis",
+		"plugin",
+		"prompt",
+		"prompt-engineering",
+		"ask-guide",
+		"theme",
+		"claude-code"
+	],
+	"license": "MIT",
+	"author": "langkeshuo-ai (merged build); upstream authors: huaguoxingkong, Nwflower, 01Virex and others",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/langkeshuo-ai/dsh-prompt-rewriter.git"
+	},
+	"bugs": {
+		"url": "https://github.com/langkeshuo-ai/dsh-prompt-rewriter/issues"
+	},
+	"homepage": "https://github.com/langkeshuo-ai/dsh-prompt-rewriter#readme",
+	"peerDependencies": {
+		"@deepseek-ai/schemastery": "^3.18.1",
+		"@deepseek-ai/dsh-client-ui-conversation": "*",
+		"@deepseek-ai/dsh-client-locale": "*",
+		"@deepseek-ai/dsh-client-ui-settings": "*",
+		"@deepseek-ai/dsh-client-ui-primitives": ">=0.2.2-rc.3",
+		"react": "^18.2.0 || ^19.0.0",
+		"react-dom": "^18.2.0 || ^19.0.0"
+	},
+	"dependencies": {
+		"@deepseek-ai/schemastery": "^3.18.1"
+	},
+	"engines": {
+		"dsh": ">=0.2.2-rc.3",
+		"node": ">=22.0.0"
+	},
+	"peerDependenciesMeta": {
+		"@deepseek-ai/dsh-client-ui-conversation": {
+			"optional": true
+		},
+		"@deepseek-ai/dsh-client-locale": {
+			"optional": true
+		},
+		"@deepseek-ai/dsh-client-ui-settings": {
+			"optional": true
+		},
+		"@deepseek-ai/dsh-client-ui-primitives": {
+			"optional": true
+		},
+		"react": {
+			"optional": true
+		},
+		"react-dom": {
+			"optional": true
+		}
+	},
+	"scripts": {
+		"check": "node --check index.js && node --check client.js && node --check components/prompt-rewriter/index.js && node --check components/ask-guide/ask-guide-host.js && node --check components/claude-style/lib/host/index.js",
+		"test": "node tests/test-merge.mjs && node tests/test-host.mjs",
+		"gate": "node scripts/gate.mjs",
+		"pack": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && npm pack --pack-destination dist"
+	}
+}

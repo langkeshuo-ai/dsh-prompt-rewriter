@@ -1,0 +1,290 @@
+# 更新维护规则（一体化合并包）
+
+本文件是 `merged/` 一体化包的维护手册。目标只有一个：**以后无论更新 Prompt Rewriter、Ask Guide 还是 Claude Code Style，都按这里的步骤走，不破坏“一个包、一条 Loader 行”的结构，也不把本机 DSH profile 弄坏。**
+
+---
+
+## 1. 仓库结构与文件归属
+
+| 路径 | 角色 | 是否手改 |
+|---|---|---|
+| 根目录 `index.js`、`client.js`、`legacy-rules.mjs`、`intent-first-rules.mjs`、`workbuddy-rules.mjs`、`tests/`、`package.json`、`scripts/gate.mjs` | **Prompt Rewriter 组件**（本地主线 `1.9.1-dev.1` + 本地修复），保持可单独测试、可同步上游 | 改这里 = 改 Prompt Rewriter 组件 |
+| `components/ask-guide/ask-guide-host.js`、`ask-guide-client.js`、`LICENSE.ask-guide` | **Ask Guide 组件**（`dsh-help-me-to-ask@1.0.5` 定制单点版） | 更新 Ask Guide 时整体替换 |
+| `components/claude-style/` | **Claude Code Style 0.24.0 完整包快照**（含 `lib/client.js` 与 `lib/client.*.js` 分块、host、assets、fonts、json、许可文档） | 更新 Claude Style 时整体替换 |
+| `scripts/build-merged.mjs` | **唯一构建脚本**：合成 `merged/client.js`、复制分块、准备 `merged/components/**` | 只有上游打包格式变化时才改 |
+| `merged/` | **一体化发布包**（可 `npm pack`、可安装） | 只有静态文件手写；生成物见下 |
+| `merged/client.js`、`merged/client.*.js`、`merged/components/**` | 构建生成物 | **禁止手改**，改组件后重新构建 |
+| `merged/package.json`、`index.js`、`cordis.patch.yml`、`locale/`、`skin.json`、`README.md`、`docs/`、`tests/`、`scripts/gate.mjs`、许可文件 | 合并包静态文件 | 可手改；改结构要同步 `files` 白名单与门禁 |
+| `docs/UPSTREAM-SYNC-GATES.md`、根目录 `CHANGELOG.md` | Prompt Rewriter 组件的上游同步门禁与历史日志 | 按原规则维护 |
+
+> 为什么把合并包放在 `merged/` 而不是仓库根目录：根目录继续当 Prompt Rewriter 组件，上游同步可以直接 `git merge upstream/main`，组件自己的四套测试与门禁（`npm test`、`npm run gate:local`）继续有效；合并包则是可复现的构建产物。两者互不污染。
+
+---
+
+## 2. 合并原理（改之前先理解）
+
+### 2.1 Host 侧：一行加载三套 Host
+
+`merged/cordis.patch.yml` 只插入一行：
+
+```yaml
+- insert:
+    - id: dsh-prompt-rewriter
+      name: dsh-prompt-rewriter
+```
+
+`merged/index.js`：
+
+1. 从 `components/prompt-rewriter/index.js` 导入 `* as rewriter`；
+2. 从 `components/ask-guide/ask-guide-host.js` 导入 `* as askGuide`；
+3. 从 `components/claude-style/lib/host/index.js` 导入 `* as claudeStyle`，并从 `.../lib/host/settings.js` 取 `Config`；
+4. **动态合并 Config**：按 `claude-style (91) → ask-guide (10) → prompt-rewriter (12)` 的顺序把各组件 `Config.dict` 的字段并进 `z.object(dict)`，共 **113** 个字段；**任何重名字段都会在导入时抛错**（不会静默覆盖）；
+5. `apply(ctx, config)` 依次调用 `rewriter.apply`、`askGuide.apply`、`claudeStyle.apply`。
+
+因此：
+
+- 组件自己新增/删除 volatile 字段，`merged/index.js` **不用改**，重新构建即可；但若新字段与另一个组件重名，必须先在组件层或合并层解决（当前无重名）。
+- `inject` 取三个组件 `inject` 的并集，目前是 `['connection']`。
+- 合并后的 Config 行 id 是 `dsh-prompt-rewriter`，三个组件的配置表单（`configForms`）都绑定到这一行：Prompt Rewriter 与 Ask Guide 的 client 通过 `configForms.get('dsh-prompt-rewriter')`，Claude Style 的 `adopt()` 先按当前 Loader 行 id 查找、再回退到 `dsh-claude-style` / `ui-skin-claude-style` 命名空间，所以它也会落在合并行上。
+
+### 2.2 Client 侧：三个工厂合成一个模块
+
+`scripts/build-merged.mjs` 从三处提取 `factory(require)` 函数体：
+
+| 组件 | 源文件 | 提取标记 / 结尾 |
+|---|---|---|
+| Prompt Rewriter | 根目录 `client.js` | `factory(require) {` … `\n\t},\n});\n` |
+| Ask Guide | `components/ask-guide/ask-guide-client.js` | `factory(require) {` … `\n  },\n})\n`（源文件历史为 CRLF，构建前统一归一化为 LF 再提取） |
+| Claude Code Style | `components/claude-style/lib/client.js` | `factory: (require) => {` … `\n  },\n})\n`（先去掉末尾 `//# sourceMappingURL=client.js.map`） |
+
+> 行尾规则：仓库 `.gitattributes` 为 `* text=auto eol=lf`，所以三份组件源码在不同平台检出的行尾可能不同。`scripts/build-merged.mjs` 读取三者后先 `\r\n → \n` 再提取与拼接，保证 Windows / Linux / macOS 与全新 clone 构建出的 `merged/client.js` 字节一致。**不要**在组件里依赖 CRLF 或 LF 的具体行尾。
+
+然后输出 `merged/client.js`：
+
+```js
+window.__ModuleLoader__.load({
+  id: 'dsh-prompt-rewriter',
+  factory(require) {
+    const __rewriter = (() => { /* Prompt Rewriter 工厂体 */ })();
+    const __askGuide = (() => { /* Ask Guide 工厂体 */ })();
+    const __claudeStyle = (() => { /* Claude Style 工厂体 */ })();
+    return {
+      name: 'dsh-prompt-rewriter',
+      inject: [...new Set([...三者的 inject])],
+      apply(ctx) { __rewriter.apply(ctx); __askGuide.apply(ctx); __claudeStyle.apply(ctx); },
+    };
+  },
+});
+```
+
+必要的文本改写（由构建脚本自动完成，改完请检查 `git diff` 或 `--check`）：
+
+1. Ask Guide 里的 `const ROW_ID = 'dsh-help-me-to-ask'` → `const ROW_ID = 'dsh-prompt-rewriter'`，否则它的配置表单会去找一条不存在的行；
+2. Claude Style 的 9 个分块文件（`client.ban.js`、`client.chatSend.js`、`client.composerMarkdown.js`、`client.contextStats.js`、`client.mascot.js`、`client.messageActions.js`、`client.search.js`、`client.settings.js`、`client.turnNav.js`）复制到 `merged/` 根目录（与 `client.js` 同级），并把文件头注册的 `id: "dsh-claude-style"` 改成 `id: "dsh-prompt-rewriter"`；
+3. 分块列表不是手写的，而是从 Claude Style `lib/client.js` 里的 `chunk:"client.xxx.js"` 自动发现；新增/删除分块会自动跟随。
+
+### 2.3 Claude Style 的路径与兼容性约束
+
+- **`packageRoot()`**：`components/claude-style/lib/host/paths.js` 从自身位置向上找带 `dsh` 字段的 `package.json` 作为包根，然后按 `join(root, 'lib', ...)` 读取 `prices.json`、`peakrate-catalog.json`、`model-descriptions.json`、`assets/`、`fonts/`。因此 `merged/components/claude-style/package.json`（带 `dsh` 字段）必须随包发出且位于 `lib/` 旁边；**不能**删掉它或把它移到别处。
+- **路由前缀**：`components/claude-style/lib/host/routes.js` 里 `PACKAGE_NAME = "dsh-claude-style"` 是硬编码的，路由是 `/dsh-claude-style/*`，client 也按这个前缀请求。保持原样，才能让旧配置、缓存与已保存的品牌/吉祥物资源继续可用。
+- **状态目录**：`~/.dsh/dsh-claude-style/`（`pluginPath`）与 `~/.dsh/cache/dsh-claude-style/`（`cachePath`）保持原样。
+- **分块加载**：DSH 客户端模块加载器只接受 `./client.<name>.js` 这种**单段相对路径**（`CLIENT_CHUNK_FILE = /^client\.[A-Za-z0-9][A-Za-z0-9._-]*\.js$/`），并且 `chunkUrl()` 按 `/<row.id>/<fileName>` 取文件——所以分块必须在 `client.js` 同级目录、文件名必须是 `client.*.js`，且 chunk 注册 id 必须等于模块 id。**不要把分块放进 `lib/` 或改名。**
+- **Config 字段归属**：`enabled` 是 Ask Guide 的总开关（`triggerMode` 等也是 Ask Guide 的），**不是** Claude Style 的开关；Claude Style 的开关叫 `brand`、`sodium`、`messageActions`、`sessionPanel` 等。迁移 profile 时不要把两套字段混在一起。
+
+---
+
+## 3. 铁律（不要做）
+
+1. **不要手改生成物**：`merged/client.js`、`merged/client.*.js`、`merged/components/**`。改组件后运行 `node scripts/build-merged.mjs`。
+2. **不要改** `merged/package.json` 的 `name`、`merged/cordis.patch.yml` 的 `id`/`name`、`merged/client.js` 的模块 id，三者都必须是 `dsh-prompt-rewriter`。
+3. **不要在 profile 里同时启用独立 `dsh-claude-style` / `ui-skin-claude-style` / `dsh-help-me-to-ask` 行**：合并包已经调用了它们的 `apply()`，再挂独立行会重复注册 `/dsh-claude-style/*` 路由与 Ask Guide 的 `agent/pre-step` 钩子，甚至导致启动报错。
+4. **不要删/改** `components/claude-style/package.json` 的 `dsh` 字段与 `lib/` 布局；不要删任何许可文件（尤其 `components/claude-style/packages/client/src/features/sodium/LICENSE`，Sodium 引擎是 PolyForm Shield 1.0.0，不是 MIT）。
+5. **不要把分块改名或放进子目录**；不要手写分块列表。
+6. **不要在根目录 Prompt Rewriter 组件里引入上游的更新日志 / 点 Star / 提 issue 入口**：`docs/UPSTREAM-SYNC-GATES.md` 的 H1/H2 与 `merged/scripts/gate.mjs` 都会检查 `settings.changelog|star|feedback`，命中即失败。
+7. **不要用 `npm publish` 发布合并包**：包名与上游同名，只在仓库与本地 tgz 分发。
+8. **不要改包内 CRLF/LF 约定**：`.gitattributes` 已统一为 LF；Ask Guide 的 client 源文件保留 CRLF，构建脚本按原样处理。
+
+---
+
+## 4. 更新 Prompt Rewriter 组件
+
+根目录就是 Prompt Rewriter 组件（上游 fork 的 `main`：`1.9.1-dev.1` + 本地修复）。更新分两种：
+
+### 4.1 只改本地修复 / 本地功能
+
+直接改根目录文件（`index.js`、`client.js`、`*-rules.mjs`、`tests/`），然后：
+
+```sh
+cd <仓库根>
+npm run check
+npm test
+npm run pack && npm run gate:local   # 组件自己的门禁（可选但推荐）
+node scripts/build-merged.mjs        # 重新生成 merged/
+npm run test:merged
+npm run pack:merged && npm run gate:merged
+```
+
+### 4.2 同步上游 `huaguoxingkong/dsh-prompt-rewriter`
+
+严格遵守 [UPSTREAM-SYNC-GATES.md](UPSTREAM-SYNC-GATES.md)（G0–G6、H1/H2 禁止入口、本地三个设置 `promptStyle` / `promptStructure` / `referenceProject` 必须保留）：
+
+```sh
+git fetch upstream --tags
+git log --oneline --decorate main..upstream/main
+git diff --stat main...upstream/main
+# 审查 index.js / client.js / locale / tests 后合并或选择性 cherry-pick
+npm run check && npm test && npm run pack && npm run gate:local
+node scripts/build-merged.mjs
+npm run test:merged
+```
+
+合并后确认：
+
+- 根目录 `client.js` 仍能通过 `factory(require) {` 开头、`\n\t},\n});\n` 结尾的提取（构建脚本会检查并明确报错）；
+- 根目录 `index.js` 仍导出 `Config`、`apply`、`name`、`inject`（`merged/index.js` 依赖这些导出）；
+- 根目录 `package.json` 的版本变了，要同步更新 `merged/VERSIONING.md` 的登记表与 `merged/CHANGELOG.md`。
+
+> 当前根目录 `main` 是 `1.9.1-dev.1` 定制主线；另一条 `remove-upstream-links` 分支合过上游 `1.10.2`。如果以后决定把 `1.10.2` 的能力并回 `main`，按 4.2 走完门禁后再重新构建合并包即可——合并包只依赖根目录的导出契约，不关心上游版本号。
+
+---
+
+## 5. 更新 Ask Guide
+
+1. 用新版本替换以下三个文件（保持文件名不变）：
+   - `components/ask-guide/ask-guide-host.js`
+   - `components/ask-guide/ask-guide-client.js`
+   - `components/ask-guide/LICENSE.ask-guide`
+2. 构建脚本会断言 client 里存在 `const ROW_ID = 'dsh-help-me-to-ask'` 并改写为 `dsh-prompt-rewriter`。如果上游改了变量名/引号/换行，构建会报 `ask-guide: ROW_ID marker missing`——此时更新 `scripts/build-merged.mjs` 里的 `askRowMarker` 与替换逻辑，并同步更新 `merged/tests/test-merge.mjs` 的标记断言。
+3. 如果新版 Ask Guide 的 host 新增了 `Config` 字段，`merged/index.js` 会自动合并；若与另外两个组件重名，导入时会抛 `duplicate Config key`，需在合并层或组件层处理。
+4. 检查 host 是否仍导出 `apply`、`Config`（`merged/index.js` 需要）；检查是否仍使用 `ctx.inject(['webServer'], ...)` 注册 `/dsh-help-me-to-ask/*`（测试会断言前缀路由存在）。
+5. 运行构建 + 合并包测试 + gate；更新 `merged/VERSIONING.md` 与 `merged/CHANGELOG.md`。
+
+---
+
+## 6. 更新 Claude Code Style
+
+1. 取得新版本完整包（例如 `npm pack dsh-claude-style@<version>` 解包，或从 DSH profile 的 `node_modules/dsh-claude-style` 复制）。**必须包含** `lib/client.js`、全部 `lib/client.*.js` 分块、`lib/host/`、`lib/assets/`、`lib/fonts/`、`lib/*.json`、`docs/NOTICE.md`、`docs/THIRD_PARTY_NOTICES.md`、`packages/**/LICENSE*`、`LICENSE`。
+2. 清空并替换 `components/claude-style/`（保留目录名）。检查：
+   - `components/claude-style/package.json` 仍有 `dsh` 字段；记录新版本号；
+   - `dsh.engines.dsh` 的最低版本：如果高于当前 `merged/package.json` 的 `engines.dsh`（当前 `>=0.2.2-rc.3`），同步提高；
+   - 新增的 peerDependencies / 运行期资源：把新资源加入 `merged/package.json` 的 `files` 白名单与 `merged/scripts/gate.mjs` 的 `runtimeAssets` 列表。
+3. 运行 `node scripts/build-merged.mjs`。构建脚本会自动：
+   - 按 `factory: (require) => {` 提取工厂体（若上游改了打包包装格式，会报 `claude-style lib/client.js: factory marker not found` 或 `unexpected tail`，此时更新 `extractFactory` 的 `marker`/`tail` 与 `merged/tests/test-merge.mjs` 的断言）；
+   - 从 `lib/client.js` 自动发现分块列表，逐个检查文件存在且文件头是 `id: "dsh-claude-style"`，复制到 `merged/` 根目录并改写为 `id: "dsh-prompt-rewriter"`；
+   - 复制 host、assets、fonts、json、许可文档到 `merged/components/claude-style/`。
+4. 检查 `merged/package.json` 的 `files` 白名单：新增的 host 文件（`lib/host/*.js` 通配已覆盖）、资源文件、许可文件是否都已列出；`merged/scripts/gate.mjs` 的 `mustMatchDisk` / `runtimeAssets` 可按需补充。
+5. 运行构建 + 合并包测试 + gate；如果新版本改了主题设置字段，旧 profile 里不认识的字段会被忽略或按默认值处理，不需要手动迁移。
+6. 更新 `merged/VERSIONING.md` 与 `merged/CHANGELOG.md`。
+
+---
+
+## 7. 版本号与更新日志
+
+- 合并包版本独立于组件版本，格式 `X.Y.Z-local.N`（见 [../VERSIONING.md](../VERSIONING.md)）：
+  - 只修 bug / 重打补丁：`local.N + 1`；
+  - 组件升级带来新能力、新增字段/入口：minor + 1，`local.1`；
+  - 改包名/行 id/需迁移 profile：major，先写迁移步骤。
+- 每次改版本必须同步四处：`merged/package.json` 的 `version`、`merged/CHANGELOG.md` 的新版本段（中英双语、每语言 ≤ 6 条、`## [x.y.z-local.n] - YYYY-MM-DD`）、`merged/VERSIONING.md` 的登记表、重新构建/打包/跑门禁。
+- `merged/scripts/gate.mjs` 会检查 `CHANGELOG.md` 是否包含当前版本标题，且 `docs/MAINTENANCE.md` 随包发出。
+
+---
+
+## 8. 构建、测试、打包、门禁（日常命令）
+
+在仓库根目录：
+
+```sh
+node scripts/build-merged.mjs          # 构建 merged/
+node scripts/build-merged.mjs --check  # 只校验生成物是否与组件一致（CI/门禁用）
+npm run check:merged                   # 语法检查（根 index/client + 组件入口）
+npm run test:merged                    # 合并包测试：tests/test-merge.mjs + tests/test-host.mjs
+npm run pack:merged                    # 构建 + 打包到 dist/dsh-prompt-rewriter-<version>.tgz
+npm run gate:merged                    # 产物门禁
+```
+
+在 `merged/` 目录：
+
+```sh
+npm run check && npm test && npm run pack && npm run gate
+```
+
+门禁覆盖：tarball 存在且关键文件哈希与磁盘一致、`files[]` 全部发出且无多余文件、无 `node_modules`/`dist`、相对导入全部可解析且随包发出、Claude Style 运行期资源与许可文件齐全、唯一 Loader 行、唯一模块注册、分块齐全且 id 正确、无本地禁用入口（`settings.changelog|star|feedback`）、CHANGELOG 版本、维护文档存在、`build-merged --check` 可复现。
+
+> 关于根组件门禁：`npm run gate:local` 的 profile 检查接受两种固定方式——指向根组件 `dist/dsh-prompt-rewriter-<根版本>.tgz`，或指向合并包 `dist/dsh-prompt-rewriter-<合并包版本>.tgz`。本机安装的是合并包时，它按后一种放行；`gate:merged` 才是合并包的完整产物门禁。
+
+**每次改动后的最小闭环**：改组件 → `node scripts/build-merged.mjs` → `npm run test:merged` → `npm run pack:merged` → `npm run gate:merged` → 本机安装并重启 DSH 验证。
+
+---
+
+## 9. 本机 DSH profile 安装与迁移
+
+### 9.1 从「独立 dsh-claude-style + 旧合并包（2.0.0-local.1）」迁移
+
+> 目标 profile：`C:/Users/C/.dsh/profiles/desktop`（DSH desktop 独占）。操作前先退出 DSH，避免 Windows 文件锁。
+
+1. **备份**（至少这些）：
+   - `profiles/desktop/package.json`
+   - `profiles/desktop/pnpm-lock.yaml`
+   - `profiles/desktop/cordis.patch.yml`
+   - `profiles/desktop/node_modules/dsh-prompt-rewriter/`（整目录）
+   - `profiles/desktop/node_modules/dsh-claude-style/`（整目录，回滚用）
+2. **改 `package.json`**：
+   - `dsh.profile.bundles`：**删除** `"dsh-claude-style"`；保留 `"dsh-prompt-rewriter"`（位置不变，仍在原来的顺序上）；不要动其它 bundle。
+   - `dependencies`：**删除** `"dsh-claude-style"`；把 `"dsh-prompt-rewriter"` 指向新 tgz，例如
+     `"dsh-prompt-rewriter": "file:C:/Users/C/Documents/deepseek-harness/default-workspace/dsh-maintenance/artifacts/dsh-prompt-rewriter-merged/dsh-prompt-rewriter-2.1.0-local.1.tgz"`。
+3. **改 `cordis.patch.yml`**：
+   - **删除** `- id: ui-skin-claude-style` 整条（`name: dsh-claude-style` 的配置块）；
+   - 把它的 `config` 字段**合并进** `- id: dsh-prompt-rewriter` 的 `config`（保留原有的 `useCustomModel`、`enhanceProvider`、`enhanceModel`、`enabled`、`triggerMode` 等 Prompt Rewriter / Ask Guide 字段；两边同名键以原有值为准，特别是 `enabled` 属于 Ask Guide）；
+   - 旧的 `- id: dsh-help-me-to-ask` 行可以删除或保持 `disabled: true`（合并包已包含 Ask Guide；保留独立行会重复挂载，建议删除）。
+4. **安装包文件**：
+   - 方式 A：`dsh plugin --profile desktop add <新 tgz>`（若可运行）；
+   - 方式 B（不触发 pnpm 重装）：把新 tgz 解包后覆盖 `profiles/desktop/node_modules/dsh-prompt-rewriter/`（整目录替换，确保 `client.*.js`、`components/`、`lib` 等都在包根下）。
+5. **重启 DSH**（必须完整重启，Host 入口/路由变化不会热更新）。
+6. **验收**：
+   - `--dump-config` 只有一条 `dsh-prompt-rewriter` 行，没有 `ui-skin-claude-style` / `dsh-help-me-to-ask` 独立行；
+   - 启动日志无 `skipping profile bundle`、无重复路由/注册报错；
+   - 页面同时出现：输入框右侧增强按钮与规则徽标、Ask Guide 入口、Claude 风格主题（`body[data-dsh-claude-style]`）；
+   - `/dsh-claude-style/prices`、`/dsh-claude-style/usage` 等返回 200，`/api/prompt-enhance/settings` 正常；
+   - 设置页 Prompt Rewriter / Ask Guide / Claude Style 三个设置区都能读写。
+
+### 9.2 新机器 / 全新安装
+
+```sh
+dsh plugin --profile desktop add <tgz>
+```
+
+然后在 profile 的 `cordis.patch.yml` 里给 `- id: dsh-prompt-rewriter` 写需要的 config（不写则用各组件默认值），重启 DSH。
+
+### 9.3 回滚
+
+1. 退出 DSH；
+2. 恢复备份的 `package.json`、`pnpm-lock.yaml`、`cordis.patch.yml`；
+3. 恢复 `node_modules/dsh-prompt-rewriter/` 与 `node_modules/dsh-claude-style/` 旧目录（或重新安装旧 tgz）；
+4. 重启并确认设置页与主题恢复。
+
+---
+
+## 10. 常见故障排查
+
+| 现象 | 可能原因 | 处理 |
+|---|---|---|
+| 启动报路由重复注册 / `/dsh-claude-style/*` 异常 | profile 里还启用了独立 `dsh-claude-style` 或 `ui-skin-claude-style` 行，或 `dsh-help-me-to-ask` 独立行 | 按 §9.1 删除对应 bundle 与 patch 行 |
+| 主题不出现、控制台 404 `client.ban.js` 等 | 分块不在 `client.js` 同级、文件名不符、chunk 注册 id 没改 | 重新 `node scripts/build-merged.mjs`；检查 `merged/client.*.js` 文件头是 `id: "dsh-prompt-rewriter"`；gate 会检查 |
+| Claude Style 报 `lib/prices.json unreadable` / 资源 404 | `components/claude-style/package.json` 没随包发出或丢了 `dsh` 字段，`packageRoot()` 找错根 | 检查 `merged/components/claude-style/package.json` 与 `files` 白名单 |
+| 设置页某字段不显示或保存失败 | Config 没合并到（组件新增字段/重名）、profile config 放错行（还在 `ui-skin-claude-style`） | 看 `merged/index.js` 合并后的 113 字段、把 config 挪到 `dsh-prompt-rewriter` 行；重名需在组件层处理 |
+| `skipping profile bundle "dsh-prompt-rewriter"` | `merged/package.json` 的 `engines.dsh` 与当前 DSH 版本不匹配 | 按当前 DSH 版本调整 `engines.dsh`（Claude Style 最低 `>=0.2.2-rc.3`）后重打包 |
+| 构建报 `factory marker not found` / `unexpected tail` | 上游改了 client 的打包包装格式（引号、缩进、`factory` 写法、结尾 sourceMappingURL） | 更新 `scripts/build-merged.mjs` 中对应的 `marker`/`tail`，并同步 `merged/tests/test-merge.mjs` 的断言 |
+| 构建报 `ask-guide: ROW_ID marker missing` | Ask Guide 改了 `ROW_ID` 常量写法 | 更新 `askRowMarker` 与替换逻辑 |
+| 构建后导入报 `duplicate Config key` | 两个组件新增了同名字段 | 在组件层改名，或在 `merged/index.js` 做显式映射（不推荐静默覆盖） |
+| 本机装完没生效 | DSH 仍在运行旧 Host；或只覆盖了 `client.js` 没覆盖新文件 | 完整重启 DSH；确认 `node_modules/dsh-prompt-rewriter/` 是整目录替换 |
+| 根目录组件测试全绿但合并包测试失败 | 根目录组件与 `merged/` 不同步 | 运行 `node scripts/build-merged.mjs` 后重跑 `npm run test:merged` |
+
+---
+
+## 11. 许可与合规（改包前必看）
+
+- 合并包整体 MIT（`LICENSE`）。
+- Prompt Rewriter：MIT；尾迹轮廓来自 `dsh-status-rotator@0.38.0`（MIT，需保留 `NOTICE.prompt-rewriter.md` 中的版权声明）；DeepSeek 品牌图形与 Claude 星爆图形**不属于 MIT**，仅本地标识用途。
+- Ask Guide：MIT（`LICENSE.ask-guide`）。
+- Claude Code Style：MIT（Copyright (c) 2026 Nwflower），但 **Sodium 渲染引擎（`packages/client/src/features/sodium/` 与 `packages/engine/src/sheet-rewrite.ts`，已编译进 `lib/client.js`）是 PolyForm Shield License 1.0.0**，不得删除其许可文件与 `docs/NOTICE.md`；其余第三方（Marked、DOMPurify、KaTeX、marked-katex-extension、fflate、corner-dots）许可见 `docs/THIRD_PARTY_NOTICES.md` 与 `packages/client/src/features/*/LICENSE*`。
+- 本包是非官方社区构建，与 DeepSeek、Anthropic 无关联、未获其背书。

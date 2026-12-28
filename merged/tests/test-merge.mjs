@@ -1,0 +1,396 @@
+// Verification for the merged all-in-one package (Prompt Rewriter + Ask Guide + Claude Code Style).
+// Run: node tests/test-merge.mjs
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import vm from 'node:vm'
+import { fileURLToPath } from 'node:url'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const repo = path.resolve(root, '..')
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+const cordis = fs.readFileSync(path.join(root, 'cordis.patch.yml'), 'utf8')
+const clientSource = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
+const hostSource = fs.readFileSync(path.join(root, 'index.js'), 'utf8')
+const claudeClientSource = fs.readFileSync(path.join(repo, 'components', 'claude-style', 'lib', 'client.js'), 'utf8')
+
+// ---------------------------------------------------------------------------
+// Manifest / bundle wiring
+// ---------------------------------------------------------------------------
+assert.equal(pkg.name, 'dsh-prompt-rewriter')
+assert.match(pkg.version, /^\d+\.\d+\.\d+-local\.\d+$/u, 'merged local version must stay valid semver')
+assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml')
+assert.ok(pkg.dsh.engines.dsh.includes('0.2.2-rc.3'), 'engine floor covers claude-style')
+for (const service of [
+  '@deepseek-ai/dsh-client-ui-conversation',
+  '@deepseek-ai/dsh-client-locale',
+  '@deepseek-ai/dsh-client-ui-settings',
+]) assert.ok(pkg.dsh.client.inject.includes(service), `missing dsh.client.inject ${service}`)
+assert.equal(pkg.dsh.client.platform, 'web')
+assert.equal(pkg.dsh.client.immediately, true)
+
+assert.equal((cordis.match(/- id: dsh-prompt-rewriter/g) || []).length, 1, 'exactly one merged Loader row')
+assert.equal((cordis.match(/- id: dsh-claude-style/g) || []).length, 0, 'no standalone claude-style row')
+assert.equal((cordis.match(/- id: dsh-help-me-to-ask/g) || []).length, 0, 'no standalone Ask Guide row')
+
+for (const file of [
+  'client.js', 'index.js', 'components/prompt-rewriter/index.js',
+  'components/prompt-rewriter/legacy-rules.mjs', 'components/prompt-rewriter/intent-first-rules.mjs',
+  'components/prompt-rewriter/workbuddy-rules.mjs',
+  'components/ask-guide/ask-guide-host.js', 'components/ask-guide/LICENSE.ask-guide',
+  'components/claude-style/package.json', 'components/claude-style/lib/host/index.js',
+  'components/claude-style/lib/prices.json', 'components/claude-style/lib/peakrate-catalog.json',
+  'components/claude-style/lib/model-descriptions.json',
+  'components/claude-style/packages/client/src/features/sodium/LICENSE',
+  'LICENSE', 'LICENSE.claude-style', 'LICENSE.ask-guide', 'LICENSE.prompt-rewriter',
+  'NOTICE.md', 'docs/MAINTENANCE.md',
+]) {
+  assert.ok(fs.existsSync(path.join(root, file)), `missing shipped file ${file}`)
+}
+assert.ok(pkg.files.includes('client.*.js'), 'chunk glob must be packed')
+assert.ok(pkg.files.includes('components/claude-style/lib/host/*.js'), 'claude-style host must be packed')
+assert.ok(pkg.files.includes('components/claude-style/packages/client/src/features/sodium/LICENSE'), 'PolyForm Shield licence must be packed')
+
+// ---------------------------------------------------------------------------
+// Feature chunks must sit beside client.js and register under the merged id.
+// ---------------------------------------------------------------------------
+const referencedChunks = [...new Set([...claudeClientSource.matchAll(/chunk:"(client\.[^"]+\.js)"/g)].map((m) => m[1]))].sort()
+assert.ok(referencedChunks.length >= 9, 'claude-style chunk list discovered')
+for (const name of referencedChunks) {
+  const file = path.join(root, name)
+  assert.ok(fs.existsSync(file), `missing chunk ${name} beside client.js`)
+  const head = fs.readFileSync(file, 'utf8').slice(0, 400)
+  assert.ok(head.includes('id: "dsh-prompt-rewriter"'), `${name} must register under dsh-prompt-rewriter`)
+  assert.ok(head.includes(`chunk: "${name}"`), `${name} must keep its chunk name`)
+  assert.ok(!head.includes('id: "dsh-claude-style"'), `${name} still registers under the old id`)
+}
+
+// ---------------------------------------------------------------------------
+// Host entry composition
+// ---------------------------------------------------------------------------
+for (const marker of [
+  "import * as rewriter from './components/prompt-rewriter/index.js'",
+  "import * as askGuide from './components/ask-guide/ask-guide-host.js'",
+  "import * as claudeStyle from './components/claude-style/lib/host/index.js'",
+  'export const name = \'dsh-prompt-rewriter\'',
+  'export const Config = z.object(dict)',
+  'rewriter.apply(ctx, config)',
+  'askGuide.apply(ctx, config)',
+  'claudeStyle.apply(ctx, config)',
+]) assert.ok(hostSource.includes(marker), `host marker missing: ${marker}`)
+
+// ---------------------------------------------------------------------------
+// Composed client module
+// ---------------------------------------------------------------------------
+for (const marker of [
+  "window.__ModuleLoader__.load({",
+  "id: 'dsh-prompt-rewriter'",
+  'const __rewriter = (() => {',
+  'const __askGuide = (() => {',
+  'const __claudeStyle = (() => {',
+  "const ROW_ID = 'dsh-prompt-rewriter'",
+  '/dsh-help-me-to-ask',
+  '/api/prompt-enhance',
+  '__rewriter.apply(ctx);',
+  '__askGuide.apply(ctx);',
+  '__claudeStyle.apply(ctx);',
+]) assert.ok(clientSource.includes(marker), `client marker missing: ${marker}`)
+assert.equal((clientSource.match(/window\.__ModuleLoader__\.load\(/g) || []).length, 1, 'exactly one module registration')
+assert.ok(clientSource.includes('data-dsh-claude-style'), 'claude-style client code is embedded')
+
+// Generated artefacts must be reproducible from components.
+execFileSync(process.execPath, [path.join(repo, 'scripts', 'build-merged.mjs'), '--check'], { stdio: 'inherit' })
+
+// ---------------------------------------------------------------------------
+// Browser sandbox: execute the composed factory and its apply()
+// ---------------------------------------------------------------------------
+function makeElement(tag = 'div') {
+  return {
+    tagName: String(tag).toUpperCase(),
+    dataset: {},
+    style: { setProperty() {}, removeProperty() {}, getPropertyValue() { return '' }, getPropertyPriority() { return '' } },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false } },
+    children: [],
+    textContent: '',
+    innerHTML: '',
+    className: '',
+    id: '',
+    hidden: false,
+    parentNode: null,
+    parentElement: null,
+    firstElementChild: null,
+    lastElementChild: null,
+    nextElementSibling: null,
+    previousElementSibling: null,
+    firstChild: null,
+    nextSibling: null,
+    attachShadow() { return makeElement('shadow-root') },
+    appendChild(child) { this.children.push(child); child.parentNode = this; return child },
+    append(...nodes) { this.children.push(...nodes) },
+    prepend(...nodes) { this.children.unshift(...nodes) },
+    replaceChildren(...nodes) { this.children = nodes },
+    insertBefore(child) { this.children.push(child); child.parentNode = this; return child },
+    removeChild(child) { return child },
+    remove() {},
+    _attrs: new Map(),
+    setAttribute(key, value) { this._attrs.set(String(key), String(value)) },
+    removeAttribute(key) { this._attrs.delete(String(key)) },
+    getAttribute(key) { return this._attrs.has(String(key)) ? this._attrs.get(String(key)) : null },
+    hasAttribute(key) { return this._attrs.has(String(key)) },
+    hasAttributes() { return this._attrs.size > 0 },
+    getAttributeNames() { return [...this._attrs.keys()] },
+    toggleAttribute(key, force) {
+      const on = force === undefined ? !this._attrs.has(String(key)) : Boolean(force)
+      if (on) this._attrs.set(String(key), '')
+      else this._attrs.delete(String(key))
+      return on
+    },
+    attributes: [],
+    cloneNode() { return makeElement(tag) },
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() { return true },
+    contains() { return false },
+    closest() { return null },
+    matches() { return false },
+    getRootNode() { return doc },
+    querySelector() { return null },
+    querySelectorAll() { return [] },
+    getBoundingClientRect() { return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 } },
+    getContext(kind) {
+      if (kind !== '2d') return null
+      const self = this
+      return {
+        canvas: self,
+        font: '',
+        measureText: (text) => ({ width: String(text).length * 6, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 }),
+        fillText() {}, strokeText() {}, clearRect() {}, fillRect() {}, drawImage() {},
+        getImageData: () => ({ data: new Uint8ClampedArray(4), width: 1, height: 1 }),
+        putImageData() {}, save() {}, restore() {}, scale() {}, translate() {},
+      }
+    },
+    focus() {},
+    blur() {},
+    click() {},
+    scrollIntoView() {},
+    animate() { return { cancel() {}, finished: Promise.resolve() } },
+    clientWidth: 0, clientHeight: 0, scrollHeight: 0, scrollTop: 0, scrollLeft: 0, scrollWidth: 0, offsetWidth: 0, offsetHeight: 0,
+  }
+}
+const body = makeElement('body')
+const documentElement = makeElement('html')
+const head = makeElement('head')
+const doc = {
+  createElement: (tag) => makeElement(tag),
+  createElementNS: (_ns, tag) => makeElement(tag),
+  createTextNode: (text) => ({ textContent: text }),
+  createDocumentFragment: () => makeElement('fragment'),
+  head, body, documentElement,
+  fonts: { addEventListener() {}, removeEventListener() {}, add() {}, delete() {}, check: async () => true, ready: Promise.resolve(), status: 'loaded' },
+  styleSheets: [], adoptedStyleSheets: [],
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  getElementById: () => null,
+  getSelection: () => ({ rangeCount: 0, toString: () => '', getRangeAt: () => ({ commonAncestorContainer: null }), removeAllRanges() {}, addRange() {} }),
+  hasFocus: () => true,
+  activeElement: null,
+  elementFromPoint: () => null,
+  elementsFromPoint: () => [],
+  createRange: () => ({ selectNodeContents() {}, setStart() {}, setEnd() {}, collapse() {}, getBoundingClientRect: () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }) }),
+  createComment: (text) => ({ textContent: text }),
+  title: '',
+  cookie: '',
+  addEventListener() {},
+  removeEventListener() {},
+  baseURI: 'http://x/',
+  defaultView: null,
+  visibilityState: 'visible',
+  hidden: false,
+  readyState: 'complete',
+  compatMode: 'CSS1Compat',
+}
+
+class FakeComponent {
+  constructor(props) { this.props = props || {}; this.state = {}; this.context = {} }
+  setState() {}
+  forceUpdate() {}
+  render() { return null }
+}
+const reactTarget = {
+  Component: FakeComponent, PureComponent: FakeComponent,
+  createElement: () => null, cloneElement: () => null, isValidElement: () => false,
+  createRef: () => ({ current: null }),
+  createContext: () => ({ Provider: () => null, Consumer: () => null }),
+  forwardRef: (fn) => fn,
+  useCallback: (fn) => fn, useEffect() {}, useLayoutEffect() {}, useInsertionEffect() {},
+  useRef: (value) => ({ current: value }),
+  useState: (value) => [typeof value === 'function' ? value() : value, () => {}],
+  useReducer: (_reducer, initial) => [initial, () => {}],
+  useMemo: (fn) => fn(), useContext: () => null,
+  useId: () => 'id', useSyncExternalStore: (subscribe) => subscribe(),
+  memo: (component) => component, lazy: (fn) => fn,
+  startTransition: (fn) => fn(), flushSync: (fn) => fn && fn(),
+  Children: { map: () => [], toArray: () => [], count: () => 0 },
+}
+const reactProxy = new Proxy(reactTarget, {
+  get(target, prop) {
+    if (prop in target) return target[prop]
+    if (prop === 'Fragment') return Symbol.for('fragment')
+    if (prop === '__esModule') return true
+    return () => null
+  },
+})
+const anyProxy = new Proxy(function () {}, {
+  get(_target, prop) {
+    if (prop === '__esModule') return true
+    if (prop === Symbol.toPrimitive) return () => ''
+    return anyProxy
+  },
+  apply: () => anyProxy,
+  construct: () => anyProxy,
+})
+
+class FakeObserver { observe() {} unobserve() {} disconnect() {} takeRecords() { return [] } }
+const base = {
+  console,
+  // Feature chunks schedule refresh/observation loops; the sandbox never needs
+  // their timers to fire, so timers are inert and cannot keep the test alive.
+  setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
+  requestAnimationFrame: () => 0, cancelAnimationFrame() {}, requestIdleCallback: () => 0, cancelIdleCallback() {},
+  queueMicrotask, structuredClone, performance, Intl, URL, URLSearchParams, AbortController, AbortSignal,
+  TextEncoder, TextDecoder, Blob: class {}, File: class {}, FileReader: class {},
+  localStorage: { getItem() { return null }, setItem() {}, removeItem() {}, clear() {} },
+  sessionStorage: { getItem() { return null }, setItem() {}, removeItem() {}, clear() {} },
+  navigator: { userAgent: 'test', language: 'zh-CN', languages: ['zh-CN'], platform: 'test', clipboard: { writeText: async () => {}, readText: async () => '' } },
+  location: { href: 'http://x/', origin: 'http://x', pathname: '/', search: '', hash: '', protocol: 'http:', host: 'x' },
+  matchMedia: () => ({ matches: false, media: '', addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }),
+  getComputedStyle: () => ({ getPropertyValue() { return '' }, getPropertyPriority() { return '' }, getPropertyName() { return '' } }),
+  MutationObserver: FakeObserver, ResizeObserver: FakeObserver, IntersectionObserver: FakeObserver,
+  DOMParser: class { parseFromString() { return doc } },
+  Image: class { constructor() { this.style = {} } addEventListener() {} set src(_) {} },
+  Audio: class { constructor() { this.volume = 1 } play() { return Promise.resolve() } pause() {} addEventListener() {} },
+  AudioContext: class {
+    constructor() { this.state = 'running'; this.destination = {} }
+    createOscillator() { return { connect() {}, start() {}, stop() {}, frequency: { value: 0, setValueAtTime() {} } } }
+    createGain() { return { connect() {}, gain: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} } } }
+    close() { return Promise.resolve() }
+  },
+  fetch: async () => ({ ok: true, status: 200, json: async () => ({}), text: async () => '', headers: { get() { return null } } }),
+  CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail } },
+  Event: class { constructor(type) { this.type = type } },
+  EventTarget: class { addEventListener() {} removeEventListener() {} dispatchEvent() { return true } },
+  HTMLElement: class {}, Element: class {}, Node: class {}, DocumentFragment: class {}, ShadowRoot: class {},
+  CSS: { supports: () => true, escape: (value) => value }, CSSStyleSheet: class { replaceSync() {} },
+  addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true },
+}
+for (const name of [
+  'HTMLDivElement', 'HTMLSpanElement', 'HTMLButtonElement', 'HTMLInputElement', 'HTMLTextAreaElement',
+  'HTMLSelectElement', 'HTMLAnchorElement', 'HTMLImageElement', 'HTMLCanvasElement', 'HTMLStyleElement',
+  'HTMLTemplateElement', 'HTMLIFrameElement', 'SVGElement', 'SVGSVGElement',
+  'MouseEvent', 'KeyboardEvent', 'PointerEvent', 'FocusEvent', 'InputEvent', 'WheelEvent', 'DragEvent', 'ClipboardEvent',
+]) base[name] = class {}
+base.window = base
+base.self = base
+base.globalThis = base
+base.document = doc
+base.top = base
+base.parent = base
+base.frames = base
+base.screen = { width: 1280, height: 800 }
+base.innerWidth = 1280
+base.innerHeight = 800
+base.devicePixelRatio = 1
+base.scrollX = 0
+base.scrollY = 0
+base.scrollTo = () => {}
+doc.defaultView = base
+let registered
+const chunkRegistrations = new Map()
+base.__ModuleLoader__ = {
+  load(entry) {
+    if (entry.chunk) chunkRegistrations.set(entry.chunk, entry)
+    else registered = entry
+  },
+}
+vm.createContext(base)
+vm.runInContext(clientSource, base)
+assert.equal(registered?.id, 'dsh-prompt-rewriter')
+assert.equal(typeof registered.factory, 'function')
+
+const requireStub = (id) => {
+  if (id === 'react') return reactProxy
+  if (id === 'react-dom') return { createPortal: (node) => node, render: () => {}, unmount: () => {} }
+  if (id === 'react-dom/client') return { createRoot: () => ({ render() {}, unmount() {} }) }
+  return anyProxy
+}
+requireStub.async = async (spec) => {
+  const name = String(spec).replace(/^\.\//u, '')
+  if (!/^client\.[A-Za-z0-9._-]+\.js$/u.test(name)) throw new Error(`invalid chunk request ${spec}`)
+  const code = fs.readFileSync(path.join(root, name), 'utf8')
+  vm.runInContext(code, base)
+  const chunk = chunkRegistrations.get(name)
+  assert.equal(chunk?.id, 'dsh-prompt-rewriter', `${name} must register under the merged id`)
+  return chunk.factory()(requireStub)
+}
+const plugin = registered.factory(requireStub)
+assert.equal(plugin.name, 'dsh-prompt-rewriter')
+assert.equal(typeof plugin.apply, 'function')
+for (const service of ['slots', 'locale', 'remote', 'remote.session', 'configForms']) {
+  assert.ok(plugin.inject.includes(service), `missing injected service ${service}`)
+}
+
+const slots = []
+const locales = []
+const configRows = []
+const effectErrors = []
+const form = {
+  id: 'dsh-prompt-rewriter',
+  snapshot: { status: 'ready', writable: true, values: {} },
+  subscribe() { return () => {} },
+  getSnapshot() { return this.snapshot },
+  adopt() { return () => {} },
+  effect() { return () => {} },
+  read() {},
+  write() {},
+}
+const ctx = {
+  slots: {
+    inject(_name, factory) { return factory() },
+    register(meta) { slots.push(meta); return () => {} },
+  },
+  locale: {
+    register(ns) { locales.push(ns); return () => {} },
+    bind() { return (key) => key },
+  },
+  configForms: {
+    get(rowId) { configRows.push(rowId); return form },
+    adopt() { return () => {} },
+    dispose() {},
+    subscribe() { return () => {} },
+    getSnapshot() { return form.snapshot },
+  },
+  effect(fn) { try { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} } catch (error) { effectErrors.push(error); return () => {} } },
+  inject(_names, callback) { return callback(ctx) },
+  get() { return undefined },
+  on() { return () => {} },
+  emit() {},
+  logger: { info() {}, warn() {}, error() {}, debug() {} },
+  remote: { get: async () => null, post: async () => null },
+}
+plugin.apply(ctx)
+
+const bySlot = (name, id) => slots.find((slot) => slot.name === name && slot.id === id)
+assert.ok(bySlot('conversation.input.right', 'prompt-enhance'), 'Prompt Rewriter composer control missing')
+assert.ok(bySlot('settings.section', 'prompt-enhance'), 'Prompt Rewriter settings section missing')
+assert.ok(bySlot('conversation.input.left', 'dsh-help-me-to-ask-quick'), 'Ask Guide quick control missing')
+assert.ok(bySlot('conversation.input.dock', 'dsh-help-me-to-ask-pending'), 'Ask Guide pending card missing')
+assert.ok(bySlot('settings.section', 'dsh-help-me-to-ask'), 'Ask Guide settings section missing')
+assert.deepEqual([...new Set(locales)].sort(), ['dsh-help-me-to-ask', 'prompt-enhance'])
+assert.deepEqual([...new Set(configRows)], ['dsh-prompt-rewriter'], 'every config form must bind to the merged row id')
+assert.deepEqual(effectErrors, [], 'no effect callback threw')
+assert.notEqual(body.getAttribute('data-dsh-claude-style'), null, 'claude-style apply claimed the page')
+
+console.log('PASS merged client factory: Prompt Rewriter + Ask Guide + Claude Code Style load from one module')
+console.log('PASS merged package: one Loader row, one config form, chunks and licences shipped')
+process.exit(0)

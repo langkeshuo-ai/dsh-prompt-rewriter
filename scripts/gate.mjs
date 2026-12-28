@@ -186,7 +186,11 @@ if (LOCAL && fs.existsSync(PROFILE)) {
 		// Local fork installs are valid only when they point at the exact artefact this gate tested.
 		const expected = path.resolve(tgzPath).replaceAll('\\', '/');
 		const actual = path.resolve(pinned.slice('file:'.length)).replaceAll('\\', '/');
-		check('profile uses the gated local tarball', actual === expected, `pinned ${pinned}`);
+		// The all-in-one merged bundle (Prompt Rewriter + Ask Guide + Claude Code Style)
+		// is packed to the same dist/ directory under its own version line.
+		const mergedVersion = JSON.parse(fs.readFileSync(`${BUNDLE}/merged/package.json`, 'utf8')).version;
+		const mergedTgz = path.resolve(`${BUNDLE}/dist/dsh-prompt-rewriter-${mergedVersion}.tgz`).replaceAll('\\', '/');
+		check('profile uses the gated local tarball', actual === expected || actual === mergedTgz, `pinned ${pinned}`);
 	} else {
 		let released;
 		try {

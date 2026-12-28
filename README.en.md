@@ -2,6 +2,8 @@
 
 English | [中文](README.md)
 
+> **The all-in-one merged package (Prompt Rewriter + Ask Guide + Claude Code Style) lives in [`merged/`](merged/README.md)**: one package and one `dsh-prompt-rewriter` Loader row provide prompt enhancement, Ask Guide and the Claude Code Style theme together. Build, packaging, installation and update rules are in [`merged/docs/MAINTENANCE.md`](merged/docs/MAINTENANCE.md). The repository root remains the Prompt Rewriter component source for upstream syncing and component tests.
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 This is **langkeshuo-ai's customized fork**, based on upstream v1.9.0. It keeps the orange Claude starburst and adds fixes for attachment writes, stuck requests, error records and settings links.

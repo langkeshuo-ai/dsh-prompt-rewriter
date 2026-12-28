@@ -1,0 +1,39 @@
+# NOTICE — merged package
+
+`dsh-prompt-rewriter` (merged build, package version `2.1.0-local.1`) combines three
+separately maintained upstream works behind one Loader row. Nothing here
+relicenses the others: each component keeps its own licence and notices.
+
+| Component | Where | Upstream / version | Licence | Notices |
+|---|---|---|---|---|
+| Prompt Rewriter | `components/prompt-rewriter/`, composed into `client.js` | `huaguoxingkong/dsh-prompt-rewriter` fork `1.9.1-dev.1` + local fixes | MIT (`LICENSE.prompt-rewriter`, `LICENSE`) | `NOTICE.prompt-rewriter.md` |
+| Ask Guide / dsh-HelpMe-To-Ask | `components/ask-guide/` | `dsh-help-me-to-ask@1.0.5` custom single-dot build | MIT (`LICENSE.ask-guide`) | `components/ask-guide/LICENSE.ask-guide` |
+| Claude Code Style | `components/claude-style/`, composed into `client.js` + `client.*.js` | `Nwflower/dsh-claude-style@0.24.0` | MIT, **except the Sodium rendering engine** | `LICENSE.claude-style`, `components/claude-style/docs/NOTICE.md`, `components/claude-style/docs/THIRD_PARTY_NOTICES.md` |
+
+## Claude Code Style licence note
+
+`dsh-claude-style` is MIT-licensed as a whole (Copyright (c) 2026 Nwflower), but
+the Sodium rendering engine compiled into its browser bundle — every file under
+`packages/client/src/features/sodium/` and `packages/engine/src/sheet-rewrite.ts`
+— is licensed under the **PolyForm Shield License 1.0.0**, not MIT. Its terms
+travel in `components/claude-style/packages/client/src/features/sodium/LICENSE`.
+Do not remove that file or the notices when repackaging. Releases of
+dsh-claude-style up to and including 0.17.0 were MIT; 0.18.0 and later use the
+split licence above.
+
+## Third-party material inside the components
+
+- Prompt Rewriter: whale-tail contours from `dsh-status-rotator@0.38.0` (MIT,
+  Copyright (c) 2026 01Virex); DeepSeek 「大肥鱼」 brand mark (no licence found,
+  excluded from MIT); Claude starburst mark (trademark, excluded from MIT). See
+  `NOTICE.prompt-rewriter.md`.
+- Claude Code Style: Marked (MIT), DOMPurify (Apache-2.0), KaTeX (MIT),
+  marked-katex-extension (MIT), fflate (MIT), corner-dots (MIT). See
+  `components/claude-style/docs/THIRD_PARTY_NOTICES.md` and the
+  `components/claude-style/packages/client/src/features/*/LICENSE*` files.
+
+## Unofficial project
+
+This is an unofficial community build. It is not affiliated with, authorised by,
+sponsored by or endorsed by DeepSeek or Anthropic. Brand names and marks remain
+the property of their owners.

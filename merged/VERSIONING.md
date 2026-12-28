@@ -1,0 +1,45 @@
+# 版本与组件登记
+
+本文件只管 `merged/` 一体化包。组件自身的版本由各自文件决定，构建脚本会在每次构建时打印并在下表登记。
+
+## 当前登记（`2.1.0-local.1`）
+
+| 组件 | 版本 | 版本来源 | 位置 |
+|---|---|---|---|
+| Prompt Rewriter | `1.9.1-dev.1` | 仓库根目录 `package.json` | 根目录 `index.js`、`client.js`、`*-rules.mjs` |
+| Ask Guide | `1.0.5`（1.0.5-dot） | `components/ask-guide/ask-guide-host.js` 的 `VERSION` 常量 | `components/ask-guide/` |
+| Claude Code Style | `0.24.0` | `components/claude-style/package.json` | `components/claude-style/` |
+| 合并包 | `2.1.0-local.1` | `merged/package.json` | `merged/` |
+
+## 合并包版本规则
+
+合并包使用合法 SemVer 的本地预发布格式 `X.Y.Z-local.N`（`2.1.0-local.1` 是 `2.1.0` 的第 1 个本地构建）：
+
+| 改动性质 | 版本变化 | 示例 |
+|---|---|---|
+| 只修 bug / 只重打补丁 | 只递增 `local.N` | `2.1.0-local.1` → `2.1.0-local.2` |
+| 组件升级带来新能力、或新增字段/入口 | minor 进位并重置 `local.1` | `2.1.0-local.1` → `2.2.0-local.1` |
+| 改包名 / 改 Loader 行 id / 需要迁移 profile 配置 | major，先评估迁移步骤 | `2.1.0-local.1` → `3.0.0-local.1` |
+
+每次改版本必须同时更新：
+
+1. `merged/package.json` 的 `version`
+2. `merged/CHANGELOG.md` 新增 `## [<version>] - YYYY-MM-DD`（中英双语，各不超过 6 条）
+3. 本文件的「当前登记」表
+4. 重新 `node scripts/build-merged.mjs`、打包并跑 `npm run gate:merged`
+
+## 不变量（不得改动）
+
+- `merged/package.json` 的 `name`：`dsh-prompt-rewriter`
+- `merged/cordis.patch.yml` 的行 `id` / `name`：`dsh-prompt-rewriter`
+- `merged/client.js` 的模块 id：`dsh-prompt-rewriter`
+- `components/claude-style/package.json` 的 `dsh` 字段与 `components/claude-style/lib/` 目录布局（`packageRoot()` 依赖）
+- Claude Style 路由前缀 `/dsh-claude-style` 与状态目录 `~/.dsh/dsh-claude-style`
+- Ask Guide 的 `ROW_ID` 由构建脚本改写为 `dsh-prompt-rewriter`
+- 所有许可文件与 `docs/MAINTENANCE.md`
+
+## 与上游的关系
+
+- 合并包不发布到 npm（`dsh-prompt-rewriter` 在 npm 上是上游包名），只在本仓库与本地 tgz 分发。
+- 根目录 Prompt Rewriter 组件继续遵循 [../docs/UPSTREAM-SYNC-GATES.md](../docs/UPSTREAM-SYNC-GATES.md) 的本地定制门禁（禁止更新日志/Star/反馈入口等）。
+- 详细更新流程见 [MAINTENANCE.md](MAINTENANCE.md)。
