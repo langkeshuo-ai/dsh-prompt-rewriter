@@ -185,12 +185,18 @@ if (LOCAL && fs.existsSync(PROFILE)) {
 	} else if (typeof pinned === 'string' && pinned.startsWith('file:')) {
 		// Local fork installs are valid only when they point at the exact artefact this gate tested.
 		const expected = path.resolve(tgzPath).replaceAll('\\', '/');
-		const actual = path.resolve(pinned.slice('file:'.length)).replaceAll('\\', '/');
+		const actualPath = path.resolve(pinned.slice('file:'.length));
+		const actual = actualPath.replaceAll('\\', '/');
 		// The all-in-one merged bundle (Prompt Rewriter + Ask Guide + Claude Code Style)
-		// is packed to the same dist/ directory under its own version line.
+		// is packed to the same dist/ directory under its own version line. An archived
+		// copy of the same bytes (e.g. under dsh-maintenance/artifacts) is equally valid.
 		const mergedVersion = JSON.parse(fs.readFileSync(`${BUNDLE}/merged/package.json`, 'utf8')).version;
 		const mergedTgz = path.resolve(`${BUNDLE}/dist/dsh-prompt-rewriter-${mergedVersion}.tgz`).replaceAll('\\', '/');
-		check('profile uses the gated local tarball', actual === expected || actual === mergedTgz, `pinned ${pinned}`);
+		const fileHash = (file) => (fs.existsSync(file) ? sha(fs.readFileSync(file)) : undefined);
+		const gatedHashes = [tgzPath, mergedTgz].map(fileHash).filter((hash) => hash !== undefined);
+		const pinnedHash = fileHash(actualPath);
+		const sameArtefact = actual === expected || actual === mergedTgz || (pinnedHash !== undefined && gatedHashes.includes(pinnedHash));
+		check('profile uses the gated local tarball', sameArtefact, `pinned ${pinned}`);
 	} else {
 		let released;
 		try {

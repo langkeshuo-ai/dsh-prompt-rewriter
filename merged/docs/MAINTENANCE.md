@@ -210,7 +210,7 @@ npm run check && npm test && npm run pack && npm run gate
 
 门禁覆盖：tarball 存在且关键文件哈希与磁盘一致、`files[]` 全部发出且无多余文件、无 `node_modules`/`dist`、相对导入全部可解析且随包发出、Claude Style 运行期资源与许可文件齐全、唯一 Loader 行、唯一模块注册、分块齐全且 id 正确、无本地禁用入口（`settings.changelog|star|feedback`）、CHANGELOG 版本、维护文档存在、`build-merged --check` 可复现。
 
-> 关于根组件门禁：`npm run gate:local` 的 profile 检查接受两种固定方式——指向根组件 `dist/dsh-prompt-rewriter-<根版本>.tgz`，或指向合并包 `dist/dsh-prompt-rewriter-<合并包版本>.tgz`。本机安装的是合并包时，它按后一种放行；`gate:merged` 才是合并包的完整产物门禁。
+> 关于根组件门禁：`npm run gate:local` 的 profile 检查接受两种固定方式——指向根组件 `dist/dsh-prompt-rewriter-<根版本>.tgz`，或指向合并包 `dist/dsh-prompt-rewriter-<合并包版本>.tgz`（也接受内容哈希相同的归档副本，例如 `dsh-maintenance/artifacts/...` 下的 tgz）。本机安装的是合并包时，它按后一种放行；`gate:merged` 才是合并包的完整产物门禁。
 
 **每次改动后的最小闭环**：改组件 → `node scripts/build-merged.mjs` → `npm run test:merged` → `npm run pack:merged` → `npm run gate:merged` → 本机安装并重启 DSH 验证。
 
