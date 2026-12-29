@@ -272,11 +272,11 @@ npm run check && npm test && npm run pack && npm run gate
 2. **改 `package.json`**：
    - `dsh.profile.bundles`：**删除** `"dsh-claude-style"`；保留 `"dsh-prompt-rewriter"`（位置不变，仍在原来的顺序上）；不要动其它 bundle。
    - `dependencies`：**删除** `"dsh-claude-style"`；把 `"dsh-prompt-rewriter"` 指向新 tgz，例如
-     `"dsh-prompt-rewriter": "file:C:/Users/C/Documents/deepseek-harness/default-workspace/dsh-maintenance/artifacts/dsh-prompt-rewriter-merged/dsh-prompt-rewriter-2.2.0-local.2.tgz"`。
+     `"dsh-prompt-rewriter": "file:C:/Users/C/Documents/deepseek-harness/default-workspace/dsh-maintenance/artifacts/dsh-prompt-rewriter-merged/dsh-prompt-rewriter-2.2.0-local.3.tgz"`。
 3. **改 `cordis.patch.yml`**：
    - **删除** `- id: ui-skin-claude-style` 整条（`name: dsh-claude-style` 的配置块）；
    - 把它的 `config` 字段**合并进** `- id: dsh-prompt-rewriter` 的 `config`（保留原有的 `useCustomModel`、`enhanceProvider`、`enhanceModel`、`enabled`、`triggerMode` 等 Prompt Rewriter / Ask Guide 字段；两边同名键以原有值为准，特别是 `enabled` 属于 Ask Guide）；
-   - 旧的 `- id: dsh-help-me-to-ask` 与 `- id: dsh-genui-a2ui` 行必须删除或禁用（合并包已包含 Ask Guide 与 A2UI；保留独立行会重复挂载，A2UI 的独立行还会重复注册槽位与工具）。**注意 `ds-bot` bundle 自己会插入一条 `dsh-help-me-to-ask` 行**（`enabled: true`），所以在 profile 的 `cordis.patch.yml` 里要追加 `- id: dsh-help-me-to-ask` + `disabled: true`，并把 Ask Guide 的开关配置（`enabled`、`triggerMode` 等）放到 `dsh-prompt-rewriter` 行下；否则合并包的 Ask Guide 会因 locale 命名空间重复而报错（2.2.0-local.2 起已容错，但仍应禁用独立行以免 Host 钩子/路由重复）。
+   - 旧的 `- id: dsh-help-me-to-ask` 与 `- id: dsh-genui-a2ui` 行必须删除或禁用（合并包已包含 Ask Guide 与 A2UI；保留独立行会重复挂载，A2UI 的独立行还会重复注册槽位与工具）。**注意 `ds-bot` bundle 自己会插入一条 `dsh-help-me-to-ask` 行**（`enabled: true`），所以在 profile 的 `cordis.patch.yml` 里要追加 `- id: dsh-help-me-to-ask` + `disabled: true`，并把 Ask Guide 的开关配置（`enabled`、`triggerMode` 等）放到 `dsh-prompt-rewriter` 行下；否则合并包的 Ask Guide 会因 locale 命名空间重复而报错（2.2.0-local.3 起已容错，但仍应禁用独立行以免 Host 钩子/路由重复）。
 4. **安装包文件**：
    - 方式 A：`dsh plugin --profile desktop add <新 tgz>`（若可运行）；
    - 方式 B（不触发 pnpm 重装）：把新 tgz 解包后覆盖 `profiles/desktop/node_modules/dsh-prompt-rewriter/`（整目录替换，确保 `client.*.js`、`components/`、`lib` 等都在包根下）。
@@ -310,7 +310,7 @@ dsh plugin --profile desktop add <tgz>
 | 现象 | 可能原因 | 处理 |
 |---|---|---|
 | 启动报路由重复注册 / `/dsh-claude-style/*` 异常 | profile 里还启用了独立 `dsh-claude-style` 或 `ui-skin-claude-style` 行，或 `dsh-help-me-to-ask` / `dsh-genui-a2ui` 独立行（含 `ds-bot` 自带的 Ask Guide 行） | 按 §10.1 删除/禁用对应 bundle 与 patch 行 |
-| 客户端整体不生效（主题、提示词增强、A2UI 入口全都没有），控制台报 `locale namespace "dsh-help-me-to-ask" already has locale "en"` | 独立 Ask Guide（通常是 `ds-bot` bundle 插入的行）仍处于启用状态 | 在 profile 的 `cordis.patch.yml` 追加 `- id: dsh-help-me-to-ask` + `disabled: true`，把 Ask Guide 配置移到 `dsh-prompt-rewriter` 行；升级到 2.2.0-local.2+ 后即使未禁用也不会拖垮其他组件 |
+| 客户端整体不生效（主题、提示词增强、A2UI 入口全都没有），控制台报 `locale namespace "dsh-help-me-to-ask" already has locale "en"` | 独立 Ask Guide（通常是 `ds-bot` bundle 插入的行）仍处于启用状态 | 在 profile 的 `cordis.patch.yml` 追加 `- id: dsh-help-me-to-ask` + `disabled: true`，把 Ask Guide 配置移到 `dsh-prompt-rewriter` 行；升级到 2.2.0-local.3+ 后即使未禁用也不会拖垮其他组件 |
 | 主题不出现、控制台 404 `client.ban.js` 等 | 分块不在 `client.js` 同级、文件名不符、chunk 注册 id 没改 | 重新 `node scripts/build-merged.mjs`；检查 `merged/client.*.js` 文件头是 `id: "dsh-prompt-rewriter"`；gate 会检查 |
 | Claude Style 报 `lib/prices.json unreadable` / 资源 404 | `components/claude-style/package.json` 没随包发出或丢了 `dsh` 字段，`packageRoot()` 找错根 | 检查 `merged/components/claude-style/package.json` 与 `files` 白名单 |
 | 设置页某字段不显示或保存失败 | Config 没合并到（组件新增字段/重名）、profile config 放错行（还在 `ui-skin-claude-style`） | 看 `merged/index.js` 合并后的 115 字段、把 config 挪到 `dsh-prompt-rewriter` 行；重名需在组件层处理 |

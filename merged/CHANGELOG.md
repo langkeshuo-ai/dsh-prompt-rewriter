@@ -2,6 +2,22 @@
 
 本文件只记录 `merged/` 一体化包的版本。Prompt Rewriter 的上游历史与本地定制日志见仓库根目录 [CHANGELOG.md](../CHANGELOG.md)。
 
+## [2.2.0-local.3] - 2026-12-29
+
+**中文**
+
+### 变更
+
+- A2UI 输入框开关改为纯图标：去掉星爆图标四周的边框与底色，只保留 14px Claude 星爆本身（开启橙色 `#D97757`，关闭灰色），hover 仅变色不加底色，键盘聚焦时仍显示焦点环。
+- 同步 A2UI 组件快照（fork 提交 `cdcd07f`），`TierControl.module.css` 用 `border-radius: 999px !important` 覆盖 Claude 风格对 `_trigger` 类名的通用 7px 圆角规则。
+
+**English**
+
+### Changed
+
+- A2UI composer toggle is now icon-only: removed the border and background around the starburst icon, leaving only the 14px Claude starburst (orange `#D97757` when on, gray when off); hover only changes color, keyboard focus still shows the focus ring.
+- Synced the A2UI component snapshot (fork commit `cdcd07f`); `TierControl.module.css` uses `border-radius: 999px !important` to override Claude Style's generic 7px radius rule for `_trigger` class names.
+
 ## [2.2.0-local.2] - 2026-12-29
 
 **中文**
