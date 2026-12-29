@@ -2,7 +2,7 @@
 
 [English](README.en.md) | 中文
 
-> **一体化合并包（Prompt Rewriter + Ask Guide + Claude Code Style）在 [`merged/`](merged/README.md)**：一个包、一条 `dsh-prompt-rewriter` Loader 行即可同时拥有提示词增强、提问引导与 Claude Code 风格主题。构建、打包、安装与更新维护规则见 [`merged/docs/MAINTENANCE.md`](merged/docs/MAINTENANCE.md)。仓库根目录仍是 Prompt Rewriter 组件源码，继续用于上游同步与组件测试。
+> **一体化合并包（Prompt Rewriter + Ask Guide + Claude Code Style + A2UI）在 [`merged/`](merged/README.md)**：一个包、一条 `dsh-prompt-rewriter` Loader 行即可同时拥有提示词增强、提问引导、Claude Code 风格主题与 A2UI 生成式交互界面。构建、打包、安装与更新维护规则见 [`merged/docs/MAINTENANCE.md`](merged/docs/MAINTENANCE.md)。仓库根目录仍是 Prompt Rewriter 组件源码，继续用于上游同步与组件测试。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 

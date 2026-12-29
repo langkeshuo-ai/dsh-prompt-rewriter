@@ -1,0 +1,158 @@
+{
+  "name": "dsh-genui-a2ui",
+  "version": "0.5.22",
+  "description": "Google A2UI 1.0 Generative UI plugin for DeepSeek Harness — stream 64 native interactive components, 26 chart types, Mermaid diagrams, 0ms simulators, and approval gates inline in chat.",
+  "license": "MIT",
+  "author": "Geekhyt",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Geekhyt/dsh-genui-a2ui.git"
+  },
+  "homepage": "https://github.com/Geekhyt/dsh-genui-a2ui#readme",
+  "bugs": {
+    "url": "https://github.com/Geekhyt/dsh-genui-a2ui/issues"
+  },
+  "type": "module",
+  "main": "lib/index.js",
+  "icon": "./assets/icon.svg",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./icon": "./assets/icon.svg",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/client.js",
+    "lib/client.runtime.js",
+    "lib/client.streaming.js",
+    "lib/client.echarts.js",
+    "lib/client.mermaid.js",
+    "cordis.patch.yml",
+    "assets/icon.svg",
+    "assets/screenshots/hero-executive-dashboard.png",
+    "docs/DETAIL.md",
+    "docs/DETAIL.zh.md",
+    "locale/*.json",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "keywords": [
+    "deepseek",
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "a2ui",
+    "generative-ui",
+    "genui",
+    "agent-ui",
+    "agentic-ai",
+    "ai-agents",
+    "llm",
+    "human-in-the-loop",
+    "typescript",
+    "react",
+    "echarts",
+    "mermaid",
+    "data-visualization"
+  ],
+  "engines": {
+    "node": "^22.18.0 || >=24.11.0",
+    "dsh": ">=0.2.0-0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "build": "node --no-warnings ./node_modules/tsdown/dist/run.mjs --config-loader native",
+    "prepack": "npm run build",
+    "lint": "biome lint . && node scripts/check-no-comments.mjs && node scripts/check-invariants.mjs",
+    "format": "biome format --write .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "check:comments": "node scripts/check-no-comments.mjs",
+    "check:invariants": "node scripts/check-invariants.mjs",
+    "check:bundle": "node scripts/check-bundle-budget.mjs",
+    "check:mermaid": "node scripts/check-mermaid-smoke.mjs",
+    "check:host-api": "node scripts/check-host-api.mjs",
+    "verify:tla": "node scripts/verify-tla.mjs",
+    "verify:tla:strict": "node scripts/verify-tla.mjs --download --strict",
+    "eval:llm": "node --no-warnings --use-env-proxy scripts/eval-llm.mjs",
+    "eval:check": "node --no-warnings --use-env-proxy scripts/eval-llm.mjs --mode=mock --check-thresholds",
+    "qa:visual": "node scripts/visual-qa-bot.mjs",
+    "qa:e2e": "node scripts/qa-e2e-bot.mjs",
+    "dev:env": "node scripts/dev-env.mjs",
+    "dev:mock": "node scripts/mock-llm.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-ui-tool",
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ],
+      "platform": "web"
+    }
+  },
+  "overrides": {
+    "@a2ui/markdown-it": {
+      "@a2ui/web_core": "$@a2ui/web_core"
+    },
+    "dompurify": "^3.5.1",
+    "katex": "^0.19.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.1",
+    "@deepseek-ai/dsh": ">=0.2.0-0",
+    "react": "^18.2.0 || ^19.0.0",
+    "react-dom": "^18.2.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@a2ui/agent": "0.2.1",
+    "@a2ui/react": "0.16.1",
+    "@a2ui/web_core": "0.16.1",
+    "@biomejs/biome": "^2.6.7",
+    "@deepseek-ai/cordis": "^4.1.0",
+    "@tanstack/react-table": "^9.3.1",
+    "@types/node": "^22.20.5",
+    "@types/react": "~18.3.1",
+    "@types/react-dom": "~18.3.1",
+    "echarts": "^6.1.0",
+    "happy-dom": "^21.0.4",
+    "lightningcss": "^1.32.0",
+    "mermaid": "^12.4.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "tsdown": "0.22.14",
+    "typescript": "^5.9.3",
+    "vitest": "5.1.2",
+    "zod": "^3.25.76"
+  }
+}

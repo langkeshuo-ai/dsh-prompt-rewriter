@@ -2,6 +2,36 @@
 
 本文件只记录 `merged/` 一体化包的版本。Prompt Rewriter 的上游历史与本地定制日志见仓库根目录 [CHANGELOG.md](../CHANGELOG.md)。
 
+## [2.2.0-local.1] - 2026-12-29
+
+**中文**
+
+### 新增
+
+- 将 A2UI 生成式交互界面（`dsh-genui-a2ui` 0.5.22，含 fork 的 `arch-graph` 架构图与输入框 Claude 星爆图标）并入 `dsh-prompt-rewriter`，成为第四个组件；仍只安装一个包、只启用一条 Loader 行。
+- 合并包新增 4 个 A2UI 懒加载分块（`client.runtime.js`、`client.streaming.js`、`client.echarts.js`、`client.mermaid.js`），统一注册到 `dsh-prompt-rewriter` 模块 id 下。
+- A2UI 的 Host 工具（`a2ui_render`、`a2ui_ask`）、系统提示词段、技能提供者、`/a2ui` 与 `/a2ui-answer` 命令随合并包一起加载；设置面板绑定到合并行 id。
+
+### 变更
+
+- 合并包版本升到 `2.2.0-local.1`：组件为 Prompt Rewriter `1.9.1-dev.1`、Ask Guide `1.0.5`、Claude Code Style `0.24.0`、A2UI `0.5.22`。
+- Config 字段由 113 增至 115（新增 A2UI 的 `defaultEnabled`、`stateFile`），构建脚本改为先把旧产物移出再写入，避免清理失败导致 `merged/` 半删除。
+- A2UI 状态文件仍为 `~/.dsh/dsh-genui-a2ui-state.json`，不新增路由；测试与门禁覆盖 13 个分块、4 个组件与许可文件。
+
+**English**
+
+### Added
+
+- Merged A2UI generative UI (`dsh-genui-a2ui` 0.5.22, including the fork's `arch-graph` diagram and the Claude starburst composer icon) into `dsh-prompt-rewriter` as the fourth component — still one package and one Loader row.
+- Added A2UI's 4 lazy chunks (`client.runtime.js`, `client.streaming.js`, `client.echarts.js`, `client.mermaid.js`), all re-registered under the `dsh-prompt-rewriter` module id.
+- A2UI host tools (`a2ui_render`, `a2ui_ask`), system-prompt sections, skill provider, and `/a2ui` + `/a2ui-answer` commands ship with the merged package; its settings panel binds to the merged row id.
+
+### Changed
+
+- Merged package version is now `2.2.0-local.1`: Prompt Rewriter `1.9.1-dev.1`, Ask Guide `1.0.5`, Claude Code Style `0.24.0`, A2UI `0.5.22`.
+- Config fields grew from 113 to 115 (A2UI `defaultEnabled`, `stateFile`); the build now moves stale outputs aside before writing so a failed cleanup can never leave `merged/` half-deleted.
+- A2UI keeps its `~/.dsh/dsh-genui-a2ui-state.json` state file and adds no routes; tests and the artefact gate cover 13 chunks, four components and their licences.
+
 ## [2.1.0-local.1] - 2026-12-28
 
 **中文**

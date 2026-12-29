@@ -1,4 +1,4 @@
-// Verification for the merged all-in-one package (Prompt Rewriter + Ask Guide + Claude Code Style).
+// Verification for the merged all-in-one package (Prompt Rewriter + Ask Guide + Claude Code Style + A2UI).
 // Run: node tests/test-merge.mjs
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -43,7 +43,9 @@ for (const file of [
   'components/claude-style/lib/prices.json', 'components/claude-style/lib/peakrate-catalog.json',
   'components/claude-style/lib/model-descriptions.json',
   'components/claude-style/packages/client/src/features/sodium/LICENSE',
-  'LICENSE', 'LICENSE.claude-style', 'LICENSE.ask-guide', 'LICENSE.prompt-rewriter',
+  'components/a2ui/lib/index.js', 'components/a2ui/package.json',
+  'components/a2ui/LICENSE', 'components/a2ui/THIRD_PARTY_NOTICES.md',
+  'LICENSE', 'LICENSE.claude-style', 'LICENSE.ask-guide', 'LICENSE.prompt-rewriter', 'LICENSE.a2ui',
   'NOTICE.md', 'docs/MAINTENANCE.md',
 ]) {
   assert.ok(fs.existsSync(path.join(root, file)), `missing shipped file ${file}`)
@@ -55,15 +57,33 @@ assert.ok(pkg.files.includes('components/claude-style/packages/client/src/featur
 // ---------------------------------------------------------------------------
 // Feature chunks must sit beside client.js and register under the merged id.
 // ---------------------------------------------------------------------------
-const referencedChunks = [...new Set([...claudeClientSource.matchAll(/chunk:"(client\.[^"]+\.js)"/g)].map((m) => m[1]))].sort()
-assert.ok(referencedChunks.length >= 9, 'claude-style chunk list discovered')
+const referencedChunks = (() => {
+  const found = new Set()
+  const queue = [clientSource]
+  while (queue.length > 0) {
+    const src = queue.shift()
+    for (const match of src.matchAll(/(?:chunk:"|\.\/)(client\.[A-Za-z0-9._-]+\.js)/g)) {
+      const name = match[1]
+      if (found.has(name)) continue
+      found.add(name)
+      const file = path.join(root, name)
+      if (fs.existsSync(file)) queue.push(fs.readFileSync(file, 'utf8'))
+    }
+  }
+  return [...found].sort()
+})()
+assert.ok(referencedChunks.length >= 13, 'claude-style + a2ui chunk list discovered')
+for (const name of ['client.runtime.js', 'client.streaming.js', 'client.echarts.js', 'client.mermaid.js']) {
+  assert.ok(referencedChunks.includes(name), `a2ui chunk ${name} must be referenced by the merged client`)
+}
 for (const name of referencedChunks) {
   const file = path.join(root, name)
   assert.ok(fs.existsSync(file), `missing chunk ${name} beside client.js`)
   const head = fs.readFileSync(file, 'utf8').slice(0, 400)
   assert.ok(head.includes('id: "dsh-prompt-rewriter"'), `${name} must register under dsh-prompt-rewriter`)
   assert.ok(head.includes(`chunk: "${name}"`), `${name} must keep its chunk name`)
-  assert.ok(!head.includes('id: "dsh-claude-style"'), `${name} still registers under the old id`)
+  assert.ok(!head.includes('id: "dsh-claude-style"'), `${name} still registers under the old claude-style id`)
+  assert.ok(!head.includes('id: "dsh-genui-a2ui"'), `${name} still registers under the old a2ui id`)
 }
 
 // ---------------------------------------------------------------------------
@@ -73,11 +93,13 @@ for (const marker of [
   "import * as rewriter from './components/prompt-rewriter/index.js'",
   "import * as askGuide from './components/ask-guide/ask-guide-host.js'",
   "import * as claudeStyle from './components/claude-style/lib/host/index.js'",
+  "import * as a2ui from './components/a2ui/lib/index.js'",
   'export const name = \'dsh-prompt-rewriter\'',
   'export const Config = z.object(dict)',
   'rewriter.apply(ctx, config)',
   'askGuide.apply(ctx, config)',
   'claudeStyle.apply(ctx, config)',
+  'a2ui.apply(ctx, config)',
 ]) assert.ok(hostSource.includes(marker), `host marker missing: ${marker}`)
 
 // ---------------------------------------------------------------------------
@@ -89,13 +111,17 @@ for (const marker of [
   'const __rewriter = (() => {',
   'const __askGuide = (() => {',
   'const __claudeStyle = (() => {',
+  'const __a2ui = (() => {',
   "const ROW_ID = 'dsh-prompt-rewriter'",
   '/dsh-help-me-to-ask',
   '/api/prompt-enhance',
-  '__rewriter.apply(ctx);',
-  '__askGuide.apply(ctx);',
-  '__claudeStyle.apply(ctx);',
+  '__rewriter.apply(ctx, config);',
+  '__askGuide.apply(ctx, config);',
+  '__claudeStyle.apply(ctx, config);',
+  '__a2ui.apply(ctx, config);',
+  'key:`dsh-prompt-rewriter`',
 ]) assert.ok(clientSource.includes(marker), `client marker missing: ${marker}`)
+assert.ok(!clientSource.includes('key:`dsh-genui-a2ui`'), 'a2ui plugin-manager settings must bind to the merged row id')
 assert.equal((clientSource.match(/window\.__ModuleLoader__\.load\(/g) || []).length, 1, 'exactly one module registration')
 assert.ok(clientSource.includes('data-dsh-claude-style'), 'claude-style client code is embedded')
 
@@ -356,8 +382,25 @@ const form = {
 }
 const ctx = {
   slots: {
-    inject(_name, factory) { return factory() },
+    inject(_name, factory) {
+      const result = factory()
+      // A2UI registers its slots from generator functions (`yield register(...)`).
+      if (result && typeof result.next === 'function') {
+        let step = result.next()
+        while (!step.done) step = result.next()
+      }
+      return result
+    },
     register(meta) { slots.push(meta); return () => {} },
+  },
+  uiConversation: {
+    events: { register() { return () => {} } },
+    userText: { register() { return () => {} } },
+  },
+  sessions: {
+    binding() { return undefined },
+    scope() { return undefined },
+    list: { getSnapshot() { return { byId: {} } } },
   },
   locale: {
     register(ns) { locales.push(ns); return () => {} },
@@ -381,16 +424,34 @@ const ctx = {
 plugin.apply(ctx)
 
 const bySlot = (name, id) => slots.find((slot) => slot.name === name && slot.id === id)
+const byKey = (name, key) => slots.find((slot) => slot.name === name && slot.key === key)
 assert.ok(bySlot('conversation.input.right', 'prompt-enhance'), 'Prompt Rewriter composer control missing')
 assert.ok(bySlot('settings.section', 'prompt-enhance'), 'Prompt Rewriter settings section missing')
 assert.ok(bySlot('conversation.input.left', 'dsh-help-me-to-ask-quick'), 'Ask Guide quick control missing')
 assert.ok(bySlot('conversation.input.dock', 'dsh-help-me-to-ask-pending'), 'Ask Guide pending card missing')
 assert.ok(bySlot('settings.section', 'dsh-help-me-to-ask'), 'Ask Guide settings section missing')
+// A2UI surfaces
+assert.ok(bySlot('conversation.input.left', 'dsh-genui-a2ui.tier'), 'A2UI tier control missing')
+assert.ok(bySlot('conversation.chat.turnTail', 'dsh-genui-a2ui'), 'A2UI turn tail missing')
+assert.ok(bySlot('conversation.input.dock', 'dsh-genui-a2ui.ask'), 'A2UI ask card missing')
+assert.ok(bySlot('conversation.input.dock', 'dsh-genui-a2ui.dock'), 'A2UI dock missing')
+assert.ok(bySlot('conversation.chat.markdown.fence', 'arch-graph'), 'A2UI arch-graph fence missing')
+assert.ok(byKey('conversation.user.text.node', 'a2ui-action'), 'A2UI action node missing')
+assert.ok(byKey('tool.call.toolview', 'a2ui_render'), 'A2UI render tool view missing')
+assert.ok(byKey('tool.call.toolview', 'a2ui_ask'), 'A2UI ask tool view missing')
+assert.ok(
+  byKey('plugins.bundle.config', 'dsh-prompt-rewriter'),
+  'A2UI plugin-manager settings must bind to the merged row id',
+)
+assert.ok(
+  !byKey('plugins.bundle.config', 'dsh-genui-a2ui'),
+  'A2UI plugin-manager settings must not keep the old bundle key',
+)
 assert.deepEqual([...new Set(locales)].sort(), ['dsh-help-me-to-ask', 'prompt-enhance'])
 assert.deepEqual([...new Set(configRows)], ['dsh-prompt-rewriter'], 'every config form must bind to the merged row id')
 assert.deepEqual(effectErrors, [], 'no effect callback threw')
 assert.notEqual(body.getAttribute('data-dsh-claude-style'), null, 'claude-style apply claimed the page')
 
-console.log('PASS merged client factory: Prompt Rewriter + Ask Guide + Claude Code Style load from one module')
+console.log('PASS merged client factory: Prompt Rewriter + Ask Guide + Claude Code Style + A2UI load from one module')
 console.log('PASS merged package: one Loader row, one config form, chunks and licences shipped')
 process.exit(0)

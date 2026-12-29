@@ -2,18 +2,19 @@
 
 本文件只管 `merged/` 一体化包。组件自身的版本由各自文件决定，构建脚本会在每次构建时打印并在下表登记。
 
-## 当前登记（`2.1.0-local.1`）
+## 当前登记（`2.2.0-local.1`）
 
 | 组件 | 版本 | 版本来源 | 位置 |
 |---|---|---|---|
 | Prompt Rewriter | `1.9.1-dev.1` | 仓库根目录 `package.json` | 根目录 `index.js`、`client.js`、`*-rules.mjs` |
 | Ask Guide | `1.0.5`（1.0.5-dot） | `components/ask-guide/ask-guide-host.js` 的 `VERSION` 常量 | `components/ask-guide/` |
 | Claude Code Style | `0.24.0` | `components/claude-style/package.json` | `components/claude-style/` |
-| 合并包 | `2.1.0-local.1` | `merged/package.json` | `merged/` |
+| A2UI | `0.5.22` | `components/a2ui/package.json` | `components/a2ui/`（fork `langkeshuo-ai/dsh-genui-a2ui`，含 `arch-graph`） |
+| 合并包 | `2.2.0-local.1` | `merged/package.json` | `merged/` |
 
 ## 合并包版本规则
 
-合并包使用合法 SemVer 的本地预发布格式 `X.Y.Z-local.N`（`2.1.0-local.1` 是 `2.1.0` 的第 1 个本地构建）：
+合并包使用合法 SemVer 的本地预发布格式 `X.Y.Z-local.N`（`2.2.0-local.1` 是 `2.2.0` 的第 1 个本地构建）：
 
 | 改动性质 | 版本变化 | 示例 |
 |---|---|---|
@@ -36,6 +37,8 @@
 - `components/claude-style/package.json` 的 `dsh` 字段与 `components/claude-style/lib/` 目录布局（`packageRoot()` 依赖）
 - Claude Style 路由前缀 `/dsh-claude-style` 与状态目录 `~/.dsh/dsh-claude-style`
 - Ask Guide 的 `ROW_ID` 由构建脚本改写为 `dsh-prompt-rewriter`
+- A2UI 的 `plugins.bundle.config` 槽位 key 由构建脚本改写为 `dsh-prompt-rewriter`
+- A2UI 状态文件 `~/.dsh/dsh-genui-a2ui-state.json` 与 Claude Style 路由 `/dsh-claude-style`、状态目录 `~/.dsh/dsh-claude-style`
 - 所有许可文件与 `docs/MAINTENANCE.md`
 
 ## 与上游的关系

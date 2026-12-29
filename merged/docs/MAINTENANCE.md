@@ -1,6 +1,6 @@
 # 更新维护规则（一体化合并包）
 
-本文件是 `merged/` 一体化包的维护手册。目标只有一个：**以后无论更新 Prompt Rewriter、Ask Guide 还是 Claude Code Style，都按这里的步骤走，不破坏“一个包、一条 Loader 行”的结构，也不把本机 DSH profile 弄坏。**
+本文件是 `merged/` 一体化包的维护手册。目标只有一个：**以后无论更新 Prompt Rewriter、Ask Guide、Claude Code Style 还是 A2UI，都按这里的步骤走，不破坏“一个包、一条 Loader 行”的结构，也不把本机 DSH profile 弄坏。**
 
 ---
 
@@ -11,6 +11,7 @@
 | 根目录 `index.js`、`client.js`、`legacy-rules.mjs`、`intent-first-rules.mjs`、`workbuddy-rules.mjs`、`tests/`、`package.json`、`scripts/gate.mjs` | **Prompt Rewriter 组件**（本地主线 `1.9.1-dev.1` + 本地修复），保持可单独测试、可同步上游 | 改这里 = 改 Prompt Rewriter 组件 |
 | `components/ask-guide/ask-guide-host.js`、`ask-guide-client.js`、`LICENSE.ask-guide` | **Ask Guide 组件**（`dsh-help-me-to-ask@1.0.5` 定制单点版） | 更新 Ask Guide 时整体替换 |
 | `components/claude-style/` | **Claude Code Style 0.24.0 完整包快照**（含 `lib/client.js` 与 `lib/client.*.js` 分块、host、assets、fonts、json、许可文档） | 更新 Claude Style 时整体替换 |
+| `components/a2ui/` | **A2UI 0.5.22 快照**（fork `langkeshuo-ai/dsh-genui-a2ui`：`lib/index.js`、`lib/client.js`、`lib/client.runtime.js`、`lib/client.streaming.js`、`lib/client.echarts.js`、`lib/client.mermaid.js`、`package.json`、`LICENSE`、`THIRD_PARTY_NOTICES.md`） | 更新 A2UI 时整体替换 |
 | `scripts/build-merged.mjs` | **唯一构建脚本**：合成 `merged/client.js`、复制分块、准备 `merged/components/**` | 只有上游打包格式变化时才改 |
 | `merged/` | **一体化发布包**（可 `npm pack`、可安装） | 只有静态文件手写；生成物见下 |
 | `merged/client.js`、`merged/client.*.js`、`merged/components/**` | 构建生成物 | **禁止手改**，改组件后重新构建 |
@@ -23,7 +24,7 @@
 
 ## 2. 合并原理（改之前先理解）
 
-### 2.1 Host 侧：一行加载三套 Host
+### 2.1 Host 侧：一行加载四套 Host
 
 `merged/cordis.patch.yml` 只插入一行：
 
@@ -38,26 +39,29 @@
 1. 从 `components/prompt-rewriter/index.js` 导入 `* as rewriter`；
 2. 从 `components/ask-guide/ask-guide-host.js` 导入 `* as askGuide`；
 3. 从 `components/claude-style/lib/host/index.js` 导入 `* as claudeStyle`，并从 `.../lib/host/settings.js` 取 `Config`；
-4. **动态合并 Config**：按 `claude-style (91) → ask-guide (10) → prompt-rewriter (12)` 的顺序把各组件 `Config.dict` 的字段并进 `z.object(dict)`，共 **113** 个字段；**任何重名字段都会在导入时抛错**（不会静默覆盖）；
-5. `apply(ctx, config)` 依次调用 `rewriter.apply`、`askGuide.apply`、`claudeStyle.apply`。
+4. 从 `components/a2ui/lib/index.js` 导入 `* as a2ui`（它的 `Config` 是 zod schema，没有 `.dict`，所以由 `merged/index.js` 的 `a2uiConfigDict` 镜像 `defaultEnabled`、`stateFile` 两个字段）；
+5. **动态合并 Config**：按 `claude-style (91) → ask-guide (10) → prompt-rewriter (12) → a2ui (2)` 的顺序把各组件字段并进 `z.object(dict)`，共 **115** 个字段；**任何重名字段都会在导入时抛错**（不会静默覆盖）；
+6. `apply(ctx, config)` 依次调用 `rewriter.apply`、`askGuide.apply`、`claudeStyle.apply`、`a2ui.apply`。
 
 因此：
 
-- 组件自己新增/删除 volatile 字段，`merged/index.js` **不用改**，重新构建即可；但若新字段与另一个组件重名，必须先在组件层或合并层解决（当前无重名）。
-- `inject` 取三个组件 `inject` 的并集，目前是 `['connection']`。
-- 合并后的 Config 行 id 是 `dsh-prompt-rewriter`，三个组件的配置表单（`configForms`）都绑定到这一行：Prompt Rewriter 与 Ask Guide 的 client 通过 `configForms.get('dsh-prompt-rewriter')`，Claude Style 的 `adopt()` 先按当前 Loader 行 id 查找、再回退到 `dsh-claude-style` / `ui-skin-claude-style` 命名空间，所以它也会落在合并行上。
+- 组件自己新增/删除 volatile 字段，`merged/index.js` **不用改**，重新构建即可；但若新字段与另一个组件重名，必须先在组件层或合并层解决（当前无重名）。A2UI 的 Config 不是 schemastery 的 `Config.dict`，字段变更要手工同步 `merged/index.js` 的 `a2uiConfigDict` 与 `merged/tests/test-host.mjs` 的字段数。
+- `inject` 取四个组件 `inject` 的并集，目前是 `['connection']`（A2UI 的 `inject` 为空数组）。
+- 合并后的 Config 行 id 是 `dsh-prompt-rewriter`，四个组件的配置入口都绑定到这一行：Prompt Rewriter 与 Ask Guide 的 client 通过 `configForms.get('dsh-prompt-rewriter')`，Claude Style 的 `adopt()` 先按当前 Loader 行 id 查找、再回退到 `dsh-claude-style` / `ui-skin-claude-style` 命名空间，A2UI 的 `plugins.bundle.config` 槽位 key 由构建脚本改写为 `dsh-prompt-rewriter`。
+- A2UI 的 Host 还会注册 `a2ui_render` / `a2ui_ask` 工具、两段系统提示词（`tool:a2ui`、`tool:a2ui:arch-graph`）、技能提供者 `dsh-genui-a2ui`、命令 `/a2ui` 与 `/a2ui-answer`，以及 `session/disposed` 监听；它不注册任何 HTTP 路由。
 
-### 2.2 Client 侧：三个工厂合成一个模块
+### 2.2 Client 侧：四个工厂合成一个模块
 
-`scripts/build-merged.mjs` 从三处提取 `factory(require)` 函数体：
+`scripts/build-merged.mjs` 从四处提取 `factory(require)` 函数体：
 
 | 组件 | 源文件 | 提取标记 / 结尾 |
 |---|---|---|
 | Prompt Rewriter | 根目录 `client.js` | `factory(require) {` … `\n\t},\n});\n` |
 | Ask Guide | `components/ask-guide/ask-guide-client.js` | `factory(require) {` … `\n  },\n})\n`（源文件历史为 CRLF，构建前统一归一化为 LF 再提取） |
 | Claude Code Style | `components/claude-style/lib/client.js` | `factory: (require) => {` … `\n  },\n})\n`（先去掉末尾 `//# sourceMappingURL=client.js.map`） |
+| A2UI | `components/a2ui/lib/client.js` | `factory: (require) => {` … `\nreturn module.exports; } });`（工厂体是 CommonJS：自带 `var module` / `var exports`，IIFE 末尾返回 `module.exports`） |
 
-> 行尾规则：仓库 `.gitattributes` 为 `* text=auto eol=lf`，所以三份组件源码在不同平台检出的行尾可能不同。`scripts/build-merged.mjs` 读取三者后先 `\r\n → \n` 再提取与拼接，保证 Windows / Linux / macOS 与全新 clone 构建出的 `merged/client.js` 字节一致。**不要**在组件里依赖 CRLF 或 LF 的具体行尾。
+> 行尾规则：仓库 `.gitattributes` 为 `* text=auto eol=lf`，所以四份组件源码在不同平台检出的行尾可能不同。`scripts/build-merged.mjs` 读取四者后先 `\r\n → \n` 再提取与拼接，保证 Windows / Linux / macOS 与全新 clone 构建出的 `merged/client.js` 字节一致。**不要**在组件里依赖 CRLF 或 LF 的具体行尾。
 
 然后输出 `merged/client.js`：
 
@@ -68,10 +72,16 @@ window.__ModuleLoader__.load({
     const __rewriter = (() => { /* Prompt Rewriter 工厂体 */ })();
     const __askGuide = (() => { /* Ask Guide 工厂体 */ })();
     const __claudeStyle = (() => { /* Claude Style 工厂体 */ })();
+    const __a2ui = (() => { /* A2UI 工厂体 */ return module.exports; })();
     return {
       name: 'dsh-prompt-rewriter',
-      inject: [...new Set([...三者的 inject])],
-      apply(ctx) { __rewriter.apply(ctx); __askGuide.apply(ctx); __claudeStyle.apply(ctx); },
+      inject: [...new Set([...四者的 inject])],
+      apply(ctx, config) {
+        __rewriter.apply(ctx, config);
+        __askGuide.apply(ctx, config);
+        __claudeStyle.apply(ctx, config);
+        __a2ui.apply(ctx, config);
+      },
     };
   },
 });
@@ -81,7 +91,9 @@ window.__ModuleLoader__.load({
 
 1. Ask Guide 里的 `const ROW_ID = 'dsh-help-me-to-ask'` → `const ROW_ID = 'dsh-prompt-rewriter'`，否则它的配置表单会去找一条不存在的行；
 2. Claude Style 的 9 个分块文件（`client.ban.js`、`client.chatSend.js`、`client.composerMarkdown.js`、`client.contextStats.js`、`client.mascot.js`、`client.messageActions.js`、`client.search.js`、`client.settings.js`、`client.turnNav.js`）复制到 `merged/` 根目录（与 `client.js` 同级），并把文件头注册的 `id: "dsh-claude-style"` 改成 `id: "dsh-prompt-rewriter"`；
-3. 分块列表不是手写的，而是从 Claude Style `lib/client.js` 里的 `chunk:"client.xxx.js"` 自动发现；新增/删除分块会自动跟随。
+3. A2UI 的 4 个分块（`client.runtime.js`、`client.streaming.js`、`client.echarts.js`、`client.mermaid.js`）同样复制到 `merged/` 根目录，并把文件头注册的 `id: "dsh-genui-a2ui"` 改成 `id: "dsh-prompt-rewriter"`；它们与 Claude Style 的 9 个分块不重名；
+4. A2UI 里注册插件管理器设置面板的 `` key:`dsh-genui-a2ui` `` → `` key:`dsh-prompt-rewriter` ``，否则插件管理页找不到合并行、A2UI 设置区不显示；
+5. 分块列表不是手写的：Claude Style 的从 `lib/client.js` 里的 `chunk:"client.xxx.js"` 自动发现，A2UI 的从 `lib/client.js` 里的 `require.async('./client.runtime.js')` / `./client.streaming.js` 发现（`client.runtime.js` 再懒加载 `client.echarts.js` 与 `client.mermaid.js`）。新增/删除分块会自动跟随。
 
 ### 2.3 Claude Style 的路径与兼容性约束
 
@@ -91,14 +103,23 @@ window.__ModuleLoader__.load({
 - **分块加载**：DSH 客户端模块加载器只接受 `./client.<name>.js` 这种**单段相对路径**（`CLIENT_CHUNK_FILE = /^client\.[A-Za-z0-9][A-Za-z0-9._-]*\.js$/`），并且 `chunkUrl()` 按 `/<row.id>/<fileName>` 取文件——所以分块必须在 `client.js` 同级目录、文件名必须是 `client.*.js`，且 chunk 注册 id 必须等于模块 id。**不要把分块放进 `lib/` 或改名。**
 - **Config 字段归属**：`enabled` 是 Ask Guide 的总开关（`triggerMode` 等也是 Ask Guide 的），**不是** Claude Style 的开关；Claude Style 的开关叫 `brand`、`sodium`、`messageActions`、`sessionPanel` 等。迁移 profile 时不要把两套字段混在一起。
 
+### 2.4 A2UI 的兼容性约束
+
+- **无路由**：A2UI 的 Host 不注册 HTTP 路由，只用 `tools` / `systemPrompt` / `skills` / `commands` 服务；因此不需要在 `gate.mjs` 增加路由断言。
+- **状态文件**：`~/.dsh/dsh-genui-a2ui-state.json` 保持原样（`stateFile` 可覆盖为其它路径，`null` 表示不持久化），不要改名，否则用户已有的 `/a2ui on|off` 设置会丢失。
+- **zod Config**：`components/a2ui/lib/index.js` 的 `Config` 是 zod schema（`defaultEnabled`、`stateFile`），不是 schemastery 的 `Config.dict`；`merged/index.js` 用 `a2uiConfigDict` 显式镜像这两个字段，A2UI 升级新增字段时必须手工同步。
+- **客户端槽位**：`conversation.user.text.node`（key `a2ui-action`）、`tool.call.toolview`（`a2ui_render` / `a2ui_ask`）、`conversation.chat.turnTail`（id `dsh-genui-a2ui`）、`conversation.input.dock`（`dsh-genui-a2ui.ask` / `dsh-genui-a2ui.dock`）、`conversation.chat.markdown.fence`（`arch-graph`）、`conversation.input.left`（`dsh-genui-a2ui.tier`，Claude 星爆图标）、`plugins.bundle.config`（key 改写为 `dsh-prompt-rewriter`）。前六个 id/key 保持 `dsh-genui-a2ui*` 前缀不变，避免与其它组件的槽位冲突。
+- **样式挂载**：A2UI 客户端调用 `mountPluginCssSheets('dsh-genui-a2ui')` 挂样式，组件名保持 `dsh-genui-a2ui`；`merged/tests/test-merge.mjs` 的沙箱 ctx 需要提供 `uiConversation.events/userText` 与 `sessions` 桩，且 `slots.inject` 要驱动生成器函数（A2UI 用 `yield register(...)` 注册槽位）。
+- **分块加载**：A2UI 用 `require.async('./client.runtime.js')` 直接引用分块，`client.runtime.js` 再懒加载 `client.echarts.js` / `client.mermaid.js`；分块文件名与 Claude Style 不重名，且都必须位于 `merged/` 根目录并注册 `id: "dsh-prompt-rewriter"`。
+
 ---
 
 ## 3. 铁律（不要做）
 
 1. **不要手改生成物**：`merged/client.js`、`merged/client.*.js`、`merged/components/**`。改组件后运行 `node scripts/build-merged.mjs`。
 2. **不要改** `merged/package.json` 的 `name`、`merged/cordis.patch.yml` 的 `id`/`name`、`merged/client.js` 的模块 id，三者都必须是 `dsh-prompt-rewriter`。
-3. **不要在 profile 里同时启用独立 `dsh-claude-style` / `ui-skin-claude-style` / `dsh-help-me-to-ask` 行**：合并包已经调用了它们的 `apply()`，再挂独立行会重复注册 `/dsh-claude-style/*` 路由与 Ask Guide 的 `agent/pre-step` 钩子，甚至导致启动报错。
-4. **不要删/改** `components/claude-style/package.json` 的 `dsh` 字段与 `lib/` 布局；不要删任何许可文件（尤其 `components/claude-style/packages/client/src/features/sodium/LICENSE`，Sodium 引擎是 PolyForm Shield 1.0.0，不是 MIT）。
+3. **不要在 profile 里同时启用独立 `dsh-claude-style` / `ui-skin-claude-style` / `dsh-help-me-to-ask` / `dsh-genui-a2ui` 行**：合并包已经调用了它们的 `apply()`，再挂独立行会重复注册 `/dsh-claude-style/*` 路由、Ask Guide 的 `agent/pre-step` 钩子或 A2UI 的槽位/工具，甚至导致启动报错。
+4. **不要删/改** `components/claude-style/package.json` 的 `dsh` 字段与 `lib/` 布局；不要删任何许可文件（尤其 `components/claude-style/packages/client/src/features/sodium/LICENSE`，Sodium 引擎是 PolyForm Shield 1.0.0，不是 MIT；A2UI 的 `LICENSE.a2ui`、`components/a2ui/LICENSE`、`components/a2ui/THIRD_PARTY_NOTICES.md` 也必须随包发出）。
 5. **不要把分块改名或放进子目录**；不要手写分块列表。
 6. **不要在根目录 Prompt Rewriter 组件里引入上游的更新日志 / 点 Star / 提 issue 入口**：`docs/UPSTREAM-SYNC-GATES.md` 的 H1/H2 与 `merged/scripts/gate.mjs` 都会检查 `settings.changelog|star|feedback`，命中即失败。
 7. **不要用 `npm publish` 发布合并包**：包名与上游同名，只在仓库与本地 tgz 分发。
@@ -155,7 +176,7 @@ npm run test:merged
    - `components/ask-guide/ask-guide-client.js`
    - `components/ask-guide/LICENSE.ask-guide`
 2. 构建脚本会断言 client 里存在 `const ROW_ID = 'dsh-help-me-to-ask'` 并改写为 `dsh-prompt-rewriter`。如果上游改了变量名/引号/换行，构建会报 `ask-guide: ROW_ID marker missing`——此时更新 `scripts/build-merged.mjs` 里的 `askRowMarker` 与替换逻辑，并同步更新 `merged/tests/test-merge.mjs` 的标记断言。
-3. 如果新版 Ask Guide 的 host 新增了 `Config` 字段，`merged/index.js` 会自动合并；若与另外两个组件重名，导入时会抛 `duplicate Config key`，需在合并层或组件层处理。
+3. 如果新版 Ask Guide 的 host 新增了 `Config` 字段，`merged/index.js` 会自动合并；若与另外三个组件重名，导入时会抛 `duplicate Config key`，需在合并层或组件层处理。
 4. 检查 host 是否仍导出 `apply`、`Config`（`merged/index.js` 需要）；检查是否仍使用 `ctx.inject(['webServer'], ...)` 注册 `/dsh-help-me-to-ask/*`（测试会断言前缀路由存在）。
 5. 运行构建 + 合并包测试 + gate；更新 `merged/VERSIONING.md` 与 `merged/CHANGELOG.md`。
 
@@ -178,7 +199,27 @@ npm run test:merged
 
 ---
 
-## 7. 版本号与更新日志
+## 7. 更新 A2UI 组件
+
+A2UI 的源码在独立仓库 `langkeshuo-ai/dsh-genui-a2ui`（fork 自 `Geekhyt/dsh-genui-a2ui`，分支 `fork/arch-graph`，含 `arch-graph` 架构图与 Claude 星爆输入框图标）。更新步骤：
+
+1. 在 A2UI 仓库完成同步/构建/门禁后（见该仓库 `docs/FORK-MAINTENANCE.md`），取其**构建产物**：
+   - `lib/index.js`、`lib/client.js`、`lib/client.runtime.js`、`lib/client.streaming.js`、`lib/client.echarts.js`、`lib/client.mermaid.js`
+   - `package.json`、`LICENSE`、`THIRD_PARTY_NOTICES.md`
+2. 整体替换 `components/a2ui/`（保留目录名），记录新版本号。
+3. 运行 `node scripts/build-merged.mjs`。构建脚本会断言：
+   - `lib/client.js` 以 `factory: (require) => {` 开头、`\nreturn module.exports; } });` 结尾，且工厂体内含 `` key:`dsh-genui-a2ui` ``；若上游改了打包格式，会报 `a2ui lib/client.js: factory marker not found` / `unexpected tail` / `plugins.bundle.config key marker missing`，此时更新 `scripts/build-merged.mjs` 的 `a2uiRawBody`、`a2uiKeyMarker` 与测试断言；
+   - 4 个分块文件存在、文件头含 `id: "dsh-genui-a2ui"`、与 Claude Style 分块不重名；若上游新增/改名分块，更新 `a2uiChunks` 列表（`merged/scripts/gate.mjs` 与 `merged/tests/test-merge.mjs` 的必需分块断言同步）。
+4. 如果新版本 A2UI 的 `Config` 字段有变化，同步 `merged/index.js` 的 `a2uiConfigDict` 与 `merged/tests/test-host.mjs` 的字段数（当前 115）与断言。
+5. 如果新增了运行期资源或依赖文件，更新 `merged/package.json` 的 `files`、`merged/scripts/gate.mjs` 的 `mustMatchDisk` / `runtimeAssets` 与 `merged/tests/test-merge.mjs` 的随包文件断言。
+6. 检查 `components/a2ui/package.json` 的 `dsh.client.inject` 是否新增了服务：若有，把对应 `@deepseek-ai/dsh-client-*` 包名补进 `merged/package.json` 的 `dsh.client.inject`。
+7. 运行 `node scripts/build-merged.mjs && npm run check:merged && npm run test:merged && npm run pack:merged && npm run gate:merged`；更新 `merged/VERSIONING.md` 与 `merged/CHANGELOG.md`。
+
+> 本机 DSH profile 曾单独安装过 `dsh-genui-a2ui`：迁入合并包前必须先卸载独立插件（删除 `dsh.profile.bundles` 与 `dependencies` 中的 `dsh-genui-a2ui`、删除 `cordis.patch.yml` 里的独立行与 `node_modules/dsh-genui-a2ui`），否则槽位与工具会重复注册。
+
+---
+
+## 8. 版本号与更新日志
 
 - 合并包版本独立于组件版本，格式 `X.Y.Z-local.N`（见 [../VERSIONING.md](../VERSIONING.md)）：
   - 只修 bug / 重打补丁：`local.N + 1`；
@@ -189,7 +230,7 @@ npm run test:merged
 
 ---
 
-## 8. 构建、测试、打包、门禁（日常命令）
+## 9. 构建、测试、打包、门禁（日常命令）
 
 在仓库根目录：
 
@@ -208,7 +249,7 @@ npm run gate:merged                    # 产物门禁
 npm run check && npm test && npm run pack && npm run gate
 ```
 
-门禁覆盖：tarball 存在且关键文件哈希与磁盘一致、`files[]` 全部发出且无多余文件、无 `node_modules`/`dist`、相对导入全部可解析且随包发出、Claude Style 运行期资源与许可文件齐全、唯一 Loader 行、唯一模块注册、分块齐全且 id 正确、无本地禁用入口（`settings.changelog|star|feedback`）、CHANGELOG 版本、维护文档存在、`build-merged --check` 可复现。
+门禁覆盖：tarball 存在且关键文件哈希与磁盘一致、`files[]` 全部发出且无多余文件、无 `node_modules`/`dist`、相对导入全部可解析且随包发出、Claude Style 运行期资源与许可文件齐全（含 A2UI 组件文件与许可）、唯一 Loader 行、唯一模块注册、13 个分块（Claude Style 9 + A2UI 4）齐全且 id 正确、A2UI 设置面板绑定合并行 id、无本地禁用入口（`settings.changelog|star|feedback`）、CHANGELOG 版本、维护文档存在、`build-merged --check` 可复现。
 
 > 关于根组件门禁：`npm run gate:local` 的 profile 检查接受两种固定方式——指向根组件 `dist/dsh-prompt-rewriter-<根版本>.tgz`，或指向合并包 `dist/dsh-prompt-rewriter-<合并包版本>.tgz`（也接受内容哈希相同的归档副本，例如 `dsh-maintenance/artifacts/...` 下的 tgz）。本机安装的是合并包时，它按后一种放行；`gate:merged` 才是合并包的完整产物门禁。
 
@@ -216,9 +257,9 @@ npm run check && npm test && npm run pack && npm run gate
 
 ---
 
-## 9. 本机 DSH profile 安装与迁移
+## 10. 本机 DSH profile 安装与迁移
 
-### 9.1 从「独立 dsh-claude-style + 旧合并包（2.0.0-local.1）」迁移
+### 10.1 从「独立 dsh-claude-style + 旧合并包（2.0.0-local.1）」迁移
 
 > 目标 profile：`C:/Users/C/.dsh/profiles/desktop`（DSH desktop 独占）。操作前先退出 DSH，避免 Windows 文件锁。
 
@@ -231,11 +272,11 @@ npm run check && npm test && npm run pack && npm run gate
 2. **改 `package.json`**：
    - `dsh.profile.bundles`：**删除** `"dsh-claude-style"`；保留 `"dsh-prompt-rewriter"`（位置不变，仍在原来的顺序上）；不要动其它 bundle。
    - `dependencies`：**删除** `"dsh-claude-style"`；把 `"dsh-prompt-rewriter"` 指向新 tgz，例如
-     `"dsh-prompt-rewriter": "file:C:/Users/C/Documents/deepseek-harness/default-workspace/dsh-maintenance/artifacts/dsh-prompt-rewriter-merged/dsh-prompt-rewriter-2.1.0-local.1.tgz"`。
+     `"dsh-prompt-rewriter": "file:C:/Users/C/Documents/deepseek-harness/default-workspace/dsh-maintenance/artifacts/dsh-prompt-rewriter-merged/dsh-prompt-rewriter-2.2.0-local.1.tgz"`。
 3. **改 `cordis.patch.yml`**：
    - **删除** `- id: ui-skin-claude-style` 整条（`name: dsh-claude-style` 的配置块）；
    - 把它的 `config` 字段**合并进** `- id: dsh-prompt-rewriter` 的 `config`（保留原有的 `useCustomModel`、`enhanceProvider`、`enhanceModel`、`enabled`、`triggerMode` 等 Prompt Rewriter / Ask Guide 字段；两边同名键以原有值为准，特别是 `enabled` 属于 Ask Guide）；
-   - 旧的 `- id: dsh-help-me-to-ask` 行可以删除或保持 `disabled: true`（合并包已包含 Ask Guide；保留独立行会重复挂载，建议删除）。
+   - 旧的 `- id: dsh-help-me-to-ask` 与 `- id: dsh-genui-a2ui` 行必须删除（合并包已包含 Ask Guide 与 A2UI；保留独立行会重复挂载，A2UI 的独立行还会重复注册槽位与工具）。
 4. **安装包文件**：
    - 方式 A：`dsh plugin --profile desktop add <新 tgz>`（若可运行）；
    - 方式 B（不触发 pnpm 重装）：把新 tgz 解包后覆盖 `profiles/desktop/node_modules/dsh-prompt-rewriter/`（整目录替换，确保 `client.*.js`、`components/`、`lib` 等都在包根下）。
@@ -243,11 +284,11 @@ npm run check && npm test && npm run pack && npm run gate
 6. **验收**：
    - `--dump-config` 只有一条 `dsh-prompt-rewriter` 行，没有 `ui-skin-claude-style` / `dsh-help-me-to-ask` 独立行；
    - 启动日志无 `skipping profile bundle`、无重复路由/注册报错；
-   - 页面同时出现：输入框右侧增强按钮与规则徽标、Ask Guide 入口、Claude 风格主题（`body[data-dsh-claude-style]`）；
+   - 页面同时出现：输入框右侧增强按钮与规则徽标、Ask Guide 入口、Claude 风格主题（`body[data-dsh-claude-style]`）、A2UI 输入框左侧星爆开关（`dsh-genui-a2ui.tier`）与 `/a2ui` 命令；
    - `/dsh-claude-style/prices`、`/dsh-claude-style/usage` 等返回 200，`/api/prompt-enhance/settings` 正常；
-   - 设置页 Prompt Rewriter / Ask Guide / Claude Style 三个设置区都能读写。
+   - 设置页 Prompt Rewriter / Ask Guide / Claude Style / A2UI 四个设置区都能读写；`/a2ui status` 能返回开关状态。
 
-### 9.2 新机器 / 全新安装
+### 10.2 新机器 / 全新安装
 
 ```sh
 dsh plugin --profile desktop add <tgz>
@@ -255,7 +296,7 @@ dsh plugin --profile desktop add <tgz>
 
 然后在 profile 的 `cordis.patch.yml` 里给 `- id: dsh-prompt-rewriter` 写需要的 config（不写则用各组件默认值），重启 DSH。
 
-### 9.3 回滚
+### 10.3 回滚
 
 1. 退出 DSH；
 2. 恢复备份的 `package.json`、`pnpm-lock.yaml`、`cordis.patch.yml`；
@@ -264,14 +305,17 @@ dsh plugin --profile desktop add <tgz>
 
 ---
 
-## 10. 常见故障排查
+## 11. 常见故障排查
 
 | 现象 | 可能原因 | 处理 |
 |---|---|---|
-| 启动报路由重复注册 / `/dsh-claude-style/*` 异常 | profile 里还启用了独立 `dsh-claude-style` 或 `ui-skin-claude-style` 行，或 `dsh-help-me-to-ask` 独立行 | 按 §9.1 删除对应 bundle 与 patch 行 |
+| 启动报路由重复注册 / `/dsh-claude-style/*` 异常 | profile 里还启用了独立 `dsh-claude-style` 或 `ui-skin-claude-style` 行，或 `dsh-help-me-to-ask` / `dsh-genui-a2ui` 独立行 | 按 §10.1 删除对应 bundle 与 patch 行 |
 | 主题不出现、控制台 404 `client.ban.js` 等 | 分块不在 `client.js` 同级、文件名不符、chunk 注册 id 没改 | 重新 `node scripts/build-merged.mjs`；检查 `merged/client.*.js` 文件头是 `id: "dsh-prompt-rewriter"`；gate 会检查 |
 | Claude Style 报 `lib/prices.json unreadable` / 资源 404 | `components/claude-style/package.json` 没随包发出或丢了 `dsh` 字段，`packageRoot()` 找错根 | 检查 `merged/components/claude-style/package.json` 与 `files` 白名单 |
-| 设置页某字段不显示或保存失败 | Config 没合并到（组件新增字段/重名）、profile config 放错行（还在 `ui-skin-claude-style`） | 看 `merged/index.js` 合并后的 113 字段、把 config 挪到 `dsh-prompt-rewriter` 行；重名需在组件层处理 |
+| 设置页某字段不显示或保存失败 | Config 没合并到（组件新增字段/重名）、profile config 放错行（还在 `ui-skin-claude-style`） | 看 `merged/index.js` 合并后的 115 字段、把 config 挪到 `dsh-prompt-rewriter` 行；重名需在组件层处理 |
+| 插件管理页看不到 A2UI 设置区 | A2UI 的 `plugins.bundle.config` 槽位 key 没改写成 `dsh-prompt-rewriter` | 重新 `node scripts/build-merged.mjs`；检查 `merged/client.js` 含 `` key:`dsh-prompt-rewriter` `` 且不含 `` key:`dsh-genui-a2ui` `` |
+| A2UI 卡片/架构图不显示、控制台 404 `client.runtime.js` 等 | A2UI 分块没复制到 `merged/` 根目录或注册 id 仍是 `dsh-genui-a2ui` | 重新构建；gate 会检查 13 个分块齐全且 id 正确 |
+| A2UI 开关状态重启后丢失 | `stateFile` 被设为 `null` 或 `~/.dsh/dsh-genui-a2ui-state.json` 被删/不可写 | 检查 profile 里 `stateFile` 配置与 `~/.dsh/` 写权限 |
 | `skipping profile bundle "dsh-prompt-rewriter"` | `merged/package.json` 的 `engines.dsh` 与当前 DSH 版本不匹配 | 按当前 DSH 版本调整 `engines.dsh`（Claude Style 最低 `>=0.2.2-rc.3`）后重打包 |
 | 构建报 `factory marker not found` / `unexpected tail` | 上游改了 client 的打包包装格式（引号、缩进、`factory` 写法、结尾 sourceMappingURL） | 更新 `scripts/build-merged.mjs` 中对应的 `marker`/`tail`，并同步 `merged/tests/test-merge.mjs` 的断言 |
 | 构建报 `ask-guide: ROW_ID marker missing` | Ask Guide 改了 `ROW_ID` 常量写法 | 更新 `askRowMarker` 与替换逻辑 |
@@ -281,10 +325,11 @@ dsh plugin --profile desktop add <tgz>
 
 ---
 
-## 11. 许可与合规（改包前必看）
+## 12. 许可与合规（改包前必看）
 
 - 合并包整体 MIT（`LICENSE`）。
 - Prompt Rewriter：MIT；尾迹轮廓来自 `dsh-status-rotator@0.38.0`（MIT，需保留 `NOTICE.prompt-rewriter.md` 中的版权声明）；DeepSeek 品牌图形与 Claude 星爆图形**不属于 MIT**，仅本地标识用途。
 - Ask Guide：MIT（`LICENSE.ask-guide`）。
 - Claude Code Style：MIT（Copyright (c) 2026 Nwflower），但 **Sodium 渲染引擎（`packages/client/src/features/sodium/` 与 `packages/engine/src/sheet-rewrite.ts`，已编译进 `lib/client.js`）是 PolyForm Shield License 1.0.0**，不得删除其许可文件与 `docs/NOTICE.md`；其余第三方（Marked、DOMPurify、KaTeX、marked-katex-extension、fflate、corner-dots）许可见 `docs/THIRD_PARTY_NOTICES.md` 与 `packages/client/src/features/*/LICENSE*`。
+- A2UI：MIT（`LICENSE.a2ui`、`components/a2ui/LICENSE`），源自 `Geekhyt/dsh-genui-a2ui@0.5.22` 与 fork `langkeshuo-ai/dsh-genui-a2ui`；第三方声明见 `components/a2ui/THIRD_PARTY_NOTICES.md`，不得删除。
 - 本包是非官方社区构建，与 DeepSeek、Anthropic 无关联、未获其背书。

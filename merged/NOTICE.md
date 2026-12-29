@@ -1,6 +1,6 @@
 # NOTICE — merged package
 
-`dsh-prompt-rewriter` (merged build, package version `2.1.0-local.1`) combines three
+`dsh-prompt-rewriter` (merged build, package version `2.2.0-local.1`) combines four
 separately maintained upstream works behind one Loader row. Nothing here
 relicenses the others: each component keeps its own licence and notices.
 
@@ -9,6 +9,7 @@ relicenses the others: each component keeps its own licence and notices.
 | Prompt Rewriter | `components/prompt-rewriter/`, composed into `client.js` | `huaguoxingkong/dsh-prompt-rewriter` fork `1.9.1-dev.1` + local fixes | MIT (`LICENSE.prompt-rewriter`, `LICENSE`) | `NOTICE.prompt-rewriter.md` |
 | Ask Guide / dsh-HelpMe-To-Ask | `components/ask-guide/` | `dsh-help-me-to-ask@1.0.5` custom single-dot build | MIT (`LICENSE.ask-guide`) | `components/ask-guide/LICENSE.ask-guide` |
 | Claude Code Style | `components/claude-style/`, composed into `client.js` + `client.*.js` | `Nwflower/dsh-claude-style@0.24.0` | MIT, **except the Sodium rendering engine** | `LICENSE.claude-style`, `components/claude-style/docs/NOTICE.md`, `components/claude-style/docs/THIRD_PARTY_NOTICES.md` |
+| A2UI | `components/a2ui/`, composed into `client.js` + `client.runtime.js` / `client.streaming.js` / `client.echarts.js` / `client.mermaid.js` | `Geekhyt/dsh-genui-a2ui@0.5.22`, fork `langkeshuo-ai/dsh-genui-a2ui` (`arch-graph`) | MIT (`LICENSE.a2ui`, `components/a2ui/LICENSE`) | `components/a2ui/THIRD_PARTY_NOTICES.md` |
 
 ## Claude Code Style licence note
 
@@ -31,6 +32,9 @@ split licence above.
   marked-katex-extension (MIT), fflate (MIT), corner-dots (MIT). See
   `components/claude-style/docs/THIRD_PARTY_NOTICES.md` and the
   `components/claude-style/packages/client/src/features/*/LICENSE*` files.
+- A2UI: see `components/a2ui/THIRD_PARTY_NOTICES.md` and
+  `components/a2ui/LICENSE` (MIT). Its `arch-graph` diagram support is part of
+  the `langkeshuo-ai/dsh-genui-a2ui` fork and keeps the same MIT licence.
 
 ## Unofficial project
 

@@ -85,7 +85,9 @@ const mustMatchDisk = [
   'components/claude-style/lib/host/settings.js', 'components/claude-style/lib/host/paths.js',
   'components/claude-style/lib/prices.json', 'components/claude-style/lib/peakrate-catalog.json',
   'components/claude-style/lib/model-descriptions.json',
-  'LICENSE', 'LICENSE.claude-style', 'LICENSE.ask-guide', 'LICENSE.prompt-rewriter',
+  'components/a2ui/lib/index.js', 'components/a2ui/package.json',
+  'components/a2ui/LICENSE', 'components/a2ui/THIRD_PARTY_NOTICES.md',
+  'LICENSE', 'LICENSE.claude-style', 'LICENSE.ask-guide', 'LICENSE.prompt-rewriter', 'LICENSE.a2ui',
   'NOTICE.md', 'NOTICE.prompt-rewriter.md', 'CHANGELOG.md', 'README.md',
   'docs/MAINTENANCE.md', 'VERSIONING.md',
   'components/claude-style/docs/NOTICE.md', 'components/claude-style/docs/THIRD_PARTY_NOTICES.md',
@@ -151,6 +153,8 @@ const runtimeAssets = [
   'components/claude-style/lib/assets/012cc14e9f0e.png',
   'components/claude-style/lib/fonts/JetBrainsMonoVariable.woff2',
   'components/claude-style/package.json',
+  'components/a2ui/lib/index.js',
+  'components/a2ui/package.json',
 ]
 const missingAssets = runtimeAssets.filter((file) => !shipped.has(file))
 check('runtime assets (json / fonts / assets) ship', missingAssets.length === 0, missingAssets.join(', ') || `${runtimeAssets.length} checked`)
@@ -160,22 +164,44 @@ check('claude-style component package.json keeps its dsh field', claudePkg.dsh !
 // --- 5. one row, one client module, chunks beside client.js ----------------
 const cordis = fs.readFileSync(`${BUNDLE}/cordis.patch.yml`, 'utf8')
 check('exactly one merged Loader row', (cordis.match(/- id: dsh-prompt-rewriter/g) || []).length === 1)
-check('no standalone claude-style / Ask Guide rows', !/- id: (dsh-claude-style|dsh-help-me-to-ask)/u.test(cordis))
+check('no standalone claude-style / Ask Guide / A2UI rows', !/- id: (dsh-claude-style|dsh-help-me-to-ask|dsh-genui-a2ui)/u.test(cordis))
 
 const clientSource = fs.readFileSync(`${BUNDLE}/client.js`, 'utf8')
 check('client registers exactly one module', (clientSource.match(/window\.__ModuleLoader__\.load\(/g) || []).length === 1)
 check('client module id is dsh-prompt-rewriter', clientSource.includes("id: 'dsh-prompt-rewriter'"))
-for (const marker of ['const __rewriter = (() => {', 'const __askGuide = (() => {', 'const __claudeStyle = (() => {']) {
+for (const marker of ['const __rewriter = (() => {', 'const __askGuide = (() => {', 'const __claudeStyle = (() => {', 'const __a2ui = (() => {']) {
   check(`client embeds ${marker}`, clientSource.includes(marker))
 }
 check('client embeds claude-style markup hooks', clientSource.includes('data-dsh-claude-style'))
-const referencedChunks = [...new Set([...clientSource.matchAll(/chunk:"(client\.[^"]+\.js)"/g)].map((m) => m[1]))].sort()
-check('claude-style chunks discovered', referencedChunks.length >= 9, referencedChunks.join(', '))
+check('client embeds A2UI markup hooks', clientSource.includes('data-a2ui-turn-tail') && clientSource.includes('a2ui_render'))
+check('A2UI plugin-manager settings bind to the merged row id', clientSource.includes('key:`dsh-prompt-rewriter`') && !clientSource.includes('key:`dsh-genui-a2ui`'))
+// Chunks are referenced either by the claude-style loader table (`chunk:"..."`)
+// or by A2UI's direct lazy imports (`require.async('./client.runtime.js')`),
+// and A2UI's runtime chunk in turn lazy-loads the echarts/mermaid chunks.
+const referencedChunks = (() => {
+  const found = new Set()
+  const queue = [clientSource]
+  while (queue.length > 0) {
+    const src = queue.shift()
+    for (const match of src.matchAll(/(?:chunk:"|\.\/)(client\.[A-Za-z0-9._-]+\.js)/g)) {
+      const name = match[1]
+      if (found.has(name)) continue
+      found.add(name)
+      if (shipped.has(name)) queue.push(fs.readFileSync(`${BUNDLE}/${name}`, 'utf8'))
+    }
+  }
+  return [...found].sort()
+})()
+check('claude-style chunks discovered', referencedChunks.length >= 13, referencedChunks.join(', '))
+for (const name of ['client.runtime.js', 'client.streaming.js', 'client.echarts.js', 'client.mermaid.js']) {
+  check(`a2ui chunk ${name} discovered`, referencedChunks.includes(name))
+}
 const chunkProblems = []
 for (const name of referencedChunks) {
   if (!shipped.has(name)) { chunkProblems.push(`not shipped: ${name}`); continue }
   const head = fs.readFileSync(`${BUNDLE}/${name}`, 'utf8').slice(0, 400)
   if (!head.includes('id: "dsh-prompt-rewriter"')) chunkProblems.push(`${name}: old id`)
+  if (head.includes('id: "dsh-claude-style"') || head.includes('id: "dsh-genui-a2ui"')) chunkProblems.push(`${name}: legacy id`)
   if (!head.includes(`chunk: "${name}"`)) chunkProblems.push(`${name}: chunk name mismatch`)
   if (sha(entries.get(name)) !== sha(fs.readFileSync(`${BUNDLE}/${name}`))) chunkProblems.push(`${name}: tar mismatch`)
 }

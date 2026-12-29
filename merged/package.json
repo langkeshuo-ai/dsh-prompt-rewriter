@@ -1,7 +1,7 @@
 {
 	"name": "dsh-prompt-rewriter",
-	"version": "2.1.0-local.1",
-	"description": "All-in-one DeepSeek Harness plugin: Prompt Rewriter + Ask Guide + Claude Code Style in one package and one Loader row.",
+	"version": "2.2.0-local.1",
+	"description": "All-in-one DeepSeek Harness plugin: Prompt Rewriter + Ask Guide + Claude Code Style + A2UI in one package and one Loader row.",
 	"type": "module",
 	"icon": "icon.svg",
 	"exports": {
@@ -45,10 +45,15 @@
 		"components/claude-style/packages/client/src/features/composer-markdown/LICENSE-marked-katex-extension",
 		"components/claude-style/packages/client/src/features/mascot/LICENSE-fflate",
 		"components/claude-style/packages/client/src/features/chat-wait/LICENSE-corner-dots",
+		"components/a2ui/lib/index.js",
+		"components/a2ui/package.json",
+		"components/a2ui/LICENSE",
+		"components/a2ui/THIRD_PARTY_NOTICES.md",
 		"LICENSE",
 		"LICENSE.prompt-rewriter",
 		"LICENSE.ask-guide",
 		"LICENSE.claude-style",
+		"LICENSE.a2ui",
 		"NOTICE.md",
 		"NOTICE.prompt-rewriter.md",
 		"CHANGELOG.md",
@@ -70,7 +75,14 @@
 			"inject": [
 				"@deepseek-ai/dsh-client-ui-conversation",
 				"@deepseek-ai/dsh-client-locale",
-				"@deepseek-ai/dsh-client-ui-settings"
+				"@deepseek-ai/dsh-client-ui-settings",
+				"@deepseek-ai/dsh-client-ui-chat",
+				"@deepseek-ai/dsh-client-ui-tool",
+				"@deepseek-ai/dsh-client-ui-slots",
+				"@deepseek-ai/dsh-client-ui-primitives",
+				"@deepseek-ai/dsh-client-ui-sidebar-right",
+				"@deepseek-ai/dsh-client-ui-plugin-manager",
+				"@deepseek-ai/dsh-api-session-controller"
 			]
 		}
 	},
@@ -83,7 +95,9 @@
 		"prompt-engineering",
 		"ask-guide",
 		"theme",
-		"claude-code"
+		"claude-code",
+		"a2ui",
+		"generative-ui"
 	],
 	"license": "MIT",
 	"author": "langkeshuo-ai (merged build); upstream authors: huaguoxingkong, Nwflower, 01Virex and others",
@@ -132,7 +146,7 @@
 		}
 	},
 	"scripts": {
-		"check": "node --check index.js && node --check client.js && node --check components/prompt-rewriter/index.js && node --check components/ask-guide/ask-guide-host.js && node --check components/claude-style/lib/host/index.js",
+		"check": "node --check index.js && node --check client.js && node --check components/prompt-rewriter/index.js && node --check components/ask-guide/ask-guide-host.js && node --check components/claude-style/lib/host/index.js && node --check components/a2ui/lib/index.js",
 		"test": "node tests/test-merge.mjs && node tests/test-host.mjs",
 		"gate": "node scripts/gate.mjs",
 		"pack": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && npm pack --pack-destination dist"
