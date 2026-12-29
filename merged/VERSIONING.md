@@ -2,7 +2,7 @@
 
 本文件只管 `merged/` 一体化包。组件自身的版本由各自文件决定，构建脚本会在每次构建时打印并在下表登记。
 
-## 当前登记（`2.2.0-local.1`）
+## 当前登记（`2.2.0-local.2`）
 
 | 组件 | 版本 | 版本来源 | 位置 |
 |---|---|---|---|
@@ -10,7 +10,7 @@
 | Ask Guide | `1.0.5`（1.0.5-dot） | `components/ask-guide/ask-guide-host.js` 的 `VERSION` 常量 | `components/ask-guide/` |
 | Claude Code Style | `0.24.0` | `components/claude-style/package.json` | `components/claude-style/` |
 | A2UI | `0.5.22` | `components/a2ui/package.json` | `components/a2ui/`（fork `langkeshuo-ai/dsh-genui-a2ui`，含 `arch-graph`） |
-| 合并包 | `2.2.0-local.1` | `merged/package.json` | `merged/` |
+| 合并包 | `2.2.0-local.2` | `merged/package.json` | `merged/` |
 
 ## 合并包版本规则
 

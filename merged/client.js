@@ -5092,7 +5092,16 @@ window.__ModuleLoader__.load({
           } catch {}
         }
         const t = ctx.locale.bind(NS)
-        ctx.effect(() => ctx.locale.register(NS, DICTIONARIES), 'dsh-help-me-to-ask: dictionaries')
+        ctx.effect(() => {
+          try {
+            return ctx.locale.register(NS, DICTIONARIES)
+          } catch (error) {
+            try {
+              console.warn('[dsh-prompt-rewriter] Ask Guide locale namespace already registered; reusing it', error)
+            } catch {}
+            return () => {}
+          }
+        }, 'dsh-help-me-to-ask: dictionaries')
 
         // 从客户端模型目录读取"用户客户端内有的模型 + 对应推理能力"
         const loadCatalog = async () => {
@@ -5435,10 +5444,23 @@ Object.defineProperty(exports,Symbol.toStringTag,{value:`Module`});var e=Object.
 				...(__a2ui.inject ?? []),
 			])],
 			apply(ctx, config) {
-				__rewriter.apply(ctx, config);
-				__askGuide.apply(ctx, config);
-				__claudeStyle.apply(ctx, config);
-				__a2ui.apply(ctx, config);
+				// Isolate the four components: if one apply() throws (for example a
+				// duplicate locale namespace left by a standalone copy of the same
+				// plugin), the others still mount instead of the whole module failing.
+				for (const [name, component] of [
+					['prompt-rewriter', __rewriter],
+					['ask-guide', __askGuide],
+					['claude-style', __claudeStyle],
+					['a2ui', __a2ui],
+				]) {
+					try {
+						component.apply(ctx, config);
+					} catch (error) {
+						try {
+							console.error('[dsh-prompt-rewriter] ' + name + ' failed to apply:', error);
+						} catch {}
+					}
+				}
 			},
 		};
 	},

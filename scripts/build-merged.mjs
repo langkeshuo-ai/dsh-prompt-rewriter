@@ -71,6 +71,24 @@ const askRowMarker = "const ROW_ID = 'dsh-help-me-to-ask'"
 if (!askBody.includes(askRowMarker)) throw new Error('ask-guide: ROW_ID marker missing')
 askBody = askBody.replace(askRowMarker, `const ROW_ID = '${MERGED_ID}'`)
 
+// Ask Guide registers the locale namespace `dsh-help-me-to-ask`. If a
+// standalone copy of Ask Guide is still mounted in the same profile (for
+// example through the ds-bot bundle), DSH throws on the duplicate namespace and
+// that error would abort the whole merged apply(). Reuse the existing namespace
+// instead of failing so the rest of Ask Guide still mounts.
+const askLocaleMarker = "ctx.effect(() => ctx.locale.register(NS, DICTIONARIES), 'dsh-help-me-to-ask: dictionaries')"
+if (!askBody.includes(askLocaleMarker)) throw new Error('ask-guide: locale register marker missing')
+askBody = askBody.replace(askLocaleMarker, `ctx.effect(() => {
+          try {
+            return ctx.locale.register(NS, DICTIONARIES)
+          } catch (error) {
+            try {
+              console.warn('[dsh-prompt-rewriter] Ask Guide locale namespace already registered; reusing it', error)
+            } catch {}
+            return () => {}
+          }
+        }, 'dsh-help-me-to-ask: dictionaries')`)
+
 // Claude Style's client ends with a sourceMappingURL comment after the loader wrapper.
 const claudeWithoutMap = claudeSource.replace(/\/\/# sourceMappingURL=client\.js\.map\s*$/u, '')
 const claudeBody = extractFactory(claudeWithoutMap, {
@@ -131,10 +149,23 @@ ${a2uiBody}
 				...(__a2ui.inject ?? []),
 			])],
 			apply(ctx, config) {
-				__rewriter.apply(ctx, config);
-				__askGuide.apply(ctx, config);
-				__claudeStyle.apply(ctx, config);
-				__a2ui.apply(ctx, config);
+				// Isolate the four components: if one apply() throws (for example a
+				// duplicate locale namespace left by a standalone copy of the same
+				// plugin), the others still mount instead of the whole module failing.
+				for (const [name, component] of [
+					['prompt-rewriter', __rewriter],
+					['ask-guide', __askGuide],
+					['claude-style', __claudeStyle],
+					['a2ui', __a2ui],
+				]) {
+					try {
+						component.apply(ctx, config);
+					} catch (error) {
+						try {
+							console.error('[dsh-prompt-rewriter] ' + name + ' failed to apply:', error);
+						} catch {}
+					}
+				}
 			},
 		};
 	},

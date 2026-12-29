@@ -115,10 +115,12 @@ for (const marker of [
   "const ROW_ID = 'dsh-prompt-rewriter'",
   '/dsh-help-me-to-ask',
   '/api/prompt-enhance',
-  '__rewriter.apply(ctx, config);',
-  '__askGuide.apply(ctx, config);',
-  '__claudeStyle.apply(ctx, config);',
-  '__a2ui.apply(ctx, config);',
+  "['prompt-rewriter', __rewriter]",
+  "['ask-guide', __askGuide]",
+  "['claude-style', __claudeStyle]",
+  "['a2ui', __a2ui]",
+  'component.apply(ctx, config);',
+  'Ask Guide locale namespace already registered; reusing it',
   'key:`dsh-prompt-rewriter`',
 ]) assert.ok(clientSource.includes(marker), `client marker missing: ${marker}`)
 assert.ok(!clientSource.includes('key:`dsh-genui-a2ui`'), 'a2ui plugin-manager settings must bind to the merged row id')
@@ -451,6 +453,37 @@ assert.deepEqual([...new Set(locales)].sort(), ['dsh-help-me-to-ask', 'prompt-en
 assert.deepEqual([...new Set(configRows)], ['dsh-prompt-rewriter'], 'every config form must bind to the merged row id')
 assert.deepEqual(effectErrors, [], 'no effect callback threw')
 assert.notEqual(body.getAttribute('data-dsh-claude-style'), null, 'claude-style apply claimed the page')
+
+// A standalone Ask Guide still mounted in the same profile (ds-bot bundles one)
+// registers the same locale namespace. The merged apply() must survive that
+// duplicate and still mount the remaining components.
+const slotsBeforeDuplicate = slots.length
+body.removeAttribute('data-dsh-claude-style')
+const duplicateCtx = {
+  ...ctx,
+  locale: {
+    register(ns) {
+      if (ns === 'dsh-help-me-to-ask') throw new Error('locale namespace "dsh-help-me-to-ask" already has locale "en"')
+      return () => {}
+    },
+    bind() { return (key) => key },
+  },
+  slots: {
+    inject(_name, factory) {
+      const result = factory()
+      if (result && typeof result.next === 'function') {
+        let step = result.next()
+        while (!step.done) step = result.next()
+      }
+      return result
+    },
+    register(meta) { slots.push(meta); return () => {} },
+  },
+}
+plugin.apply(duplicateCtx)
+assert.ok(slots.length > slotsBeforeDuplicate, 'components after a failing one must still apply')
+assert.notEqual(body.getAttribute('data-dsh-claude-style'), null, 'claude-style still claims the page after a duplicate locale error')
+assert.deepEqual(effectErrors, [], 'duplicate locale must be handled inside Ask Guide, not by effect failure')
 
 console.log('PASS merged client factory: Prompt Rewriter + Ask Guide + Claude Code Style + A2UI load from one module')
 console.log('PASS merged package: one Loader row, one config form, chunks and licences shipped')

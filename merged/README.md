@@ -18,7 +18,7 @@
 ```sh
 node scripts/build-merged.mjs      # 从四个组件生成 merged/client.js、chunks 与 merged/components/**
 npm run test:merged                # 合并包测试（客户端沙箱 + Host 路由/Config/工具/命令）
-npm run pack:merged                # 生成 dist/dsh-prompt-rewriter-2.2.0-local.1.tgz
+npm run pack:merged                # 生成 dist/dsh-prompt-rewriter-2.2.0-local.2.tgz
 npm run gate:merged                # 产物门禁（tarball、清单、导入图、许可、标记、可复现）
 ```
 
@@ -32,7 +32,7 @@ npm run check && npm test && npm run pack && npm run gate
 安装到 DSH desktop profile：
 
 ```sh
-dsh plugin --profile desktop add <仓库>/dist/dsh-prompt-rewriter-2.2.0-local.1.tgz
+dsh plugin --profile desktop add <仓库>/dist/dsh-prompt-rewriter-2.2.0-local.2.tgz
 ```
 
 安装后**完整重启 DSH**（Host 入口与路由变化不会热更新）。从「独立 `dsh-claude-style` + 旧合并包」迁移的步骤、profile 配置合并方式与回滚办法，见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md) 的「安装与迁移」一节。

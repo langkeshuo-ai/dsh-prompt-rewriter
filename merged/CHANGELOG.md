@@ -2,6 +2,22 @@
 
 本文件只记录 `merged/` 一体化包的版本。Prompt Rewriter 的上游历史与本地定制日志见仓库根目录 [CHANGELOG.md](../CHANGELOG.md)。
 
+## [2.2.0-local.2] - 2026-12-29
+
+**中文**
+
+### 修复
+
+- 修复合并包客户端整体不生效（Claude 风格主题、提示词增强、A2UI 入口全部消失）：当 profile 里仍挂载独立 Ask Guide（例如 `ds-bot` bundle 自带的 `dsh-help-me-to-ask` 行）时，重复的 locale 命名空间会让 `apply()` 抛错并中断后续组件；现在 Ask Guide 复用已存在的命名空间，且四个组件的 `apply()` 互相隔离，单个组件失败不再拖垮整体。
+- 维护文档补充 `ds-bot` 会插入独立 Ask Guide 行的注意事项与排查项：启用合并包时需在 profile 的 `cordis.patch.yml` 里禁用该独立行。
+
+**English**
+
+### Fixed
+
+- Fixed the merged client module failing to apply entirely (Claude Code Style theme, prompt enhancement and A2UI entry all missing): when a standalone Ask Guide is still mounted in the profile (for example the `dsh-help-me-to-ask` row bundled by `ds-bot`), the duplicate locale namespace made `apply()` throw and abort the remaining components. Ask Guide now reuses the existing namespace, and each component's `apply()` is isolated so one failure cannot take down the rest.
+- Documented that `ds-bot` inserts a standalone Ask Guide row and how to disable it in the profile's `cordis.patch.yml` when the merged package is enabled.
+
 ## [2.2.0-local.1] - 2026-12-29
 
 **中文**
