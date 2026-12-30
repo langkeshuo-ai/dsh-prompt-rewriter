@@ -1,13 +1,14 @@
 /**
  * dsh-prompt-rewriter — merged Host half.
  *
- * One Loader row (`dsh-prompt-rewriter`) loads four independently maintained
+ * One Loader row (`dsh-prompt-rewriter`) loads five independently maintained
  * components from `components/`:
  *
  *   - Prompt Rewriter  — `components/prompt-rewriter/index.js`
  *   - Ask Guide        — `components/ask-guide/ask-guide-host.js`
  *   - Claude Code Style — `components/claude-style/lib/host/index.js`
  *   - A2UI             — `components/a2ui/lib/index.js`
+ *   - Continuity Unified — `components/continuity/lib/index.js`
  *
  * The Config schema is composed from each component's own Config.dict so an
  * upstream component update that adds or removes volatile fields is picked up
@@ -25,6 +26,7 @@ import * as rewriter from './components/prompt-rewriter/index.js'
 import * as askGuide from './components/ask-guide/ask-guide-host.js'
 import * as claudeStyle from './components/claude-style/lib/host/index.js'
 import * as a2ui from './components/a2ui/lib/index.js'
+import * as continuity from './components/continuity/lib/index.js'
 import { Config as claudeStyleConfig } from './components/claude-style/lib/host/settings.js'
 
 export const name = 'dsh-prompt-rewriter'
@@ -35,6 +37,7 @@ export const inject = [
 		...(askGuide.inject ?? []),
 		...(claudeStyle.inject ?? []),
 		...(a2ui.inject ?? []),
+		...(continuity.inject ?? []),
 	]),
 ]
 
@@ -77,4 +80,5 @@ export function apply(ctx, config) {
 	askGuide.apply(ctx, config)
 	claudeStyle.apply(ctx, config)
 	a2ui.apply(ctx, config)
+	continuity.apply(ctx)
 }

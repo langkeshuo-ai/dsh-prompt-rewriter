@@ -2,7 +2,7 @@
 
 本文件只管 `merged/` 一体化包。组件自身的版本由各自文件决定，构建脚本会在每次构建时打印并在下表登记。
 
-## 当前登记（`2.2.0-local.3`）
+## 当前登记（`2.3.0-local.1`）
 
 | 组件 | 版本 | 版本来源 | 位置 |
 |---|---|---|---|
@@ -10,7 +10,8 @@
 | Ask Guide | `1.0.5`（1.0.5-dot） | `components/ask-guide/ask-guide-host.js` 的 `VERSION` 常量 | `components/ask-guide/` |
 | Claude Code Style | `0.24.0` | `components/claude-style/package.json` | `components/claude-style/` |
 | A2UI | `0.5.22` | `components/a2ui/package.json` | `components/a2ui/`（fork `langkeshuo-ai/dsh-genui-a2ui`，含 `arch-graph`） |
-| 合并包 | `2.2.0-local.3` | `merged/package.json` | `merged/` |
+| Continuity Unified | `3.0.0-local.6` | `components/continuity/package.json` | `components/continuity/`（本地统一 fork `dsh-maintenance/vendor/dsh-codex-continuity-unified`，内嵌 ModelGlance UI） |
+| 合并包 | `2.3.0-local.1` | `merged/package.json` | `merged/` |
 
 ## 合并包版本规则
 
@@ -39,6 +40,8 @@
 - Ask Guide 的 `ROW_ID` 由构建脚本改写为 `dsh-prompt-rewriter`
 - A2UI 的 `plugins.bundle.config` 槽位 key 由构建脚本改写为 `dsh-prompt-rewriter`
 - A2UI 状态文件 `~/.dsh/dsh-genui-a2ui-state.json` 与 Claude Style 路由 `/dsh-claude-style`、状态目录 `~/.dsh/dsh-claude-style`
+- Continuity Unified 路由 `/dsh-codex-continuity/api`、状态目录 `~/.dsh/dsh-codex-continuity` 与 locale 命名空间 `modelGlance`；其 `conversation.input.model` 槽位 priority `-1`
+- `components/continuity/package.json` 必须与 `components/continuity/lib/index.js` 同级（Host 读取 `../package.json` 取构建版本）
 - 所有许可文件与 `docs/MAINTENANCE.md`
 
 ## 与上游的关系

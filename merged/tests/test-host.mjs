@@ -1,4 +1,4 @@
-// Host smoke test: the merged entry exposes all four feature sets, composes
+// Host smoke test: the merged entry exposes all five feature sets, composes
 // their Config schemas and registers every host route/hook exactly once.
 // Run: node tests/test-host.mjs
 import assert from 'node:assert/strict'
@@ -14,7 +14,7 @@ process.env.DSH_HOME = dshHome
 const plugin = await import('../index.js')
 
 assert.equal(plugin.name, 'dsh-prompt-rewriter')
-assert.deepEqual(plugin.inject, ['connection'])
+assert.deepEqual(plugin.inject, ['connection', 'webServer', 'agents', 'goals', 'sessionProjections'])
 
 const keys = Object.keys(plugin.Config.dict || {})
 assert.equal(keys.length, 115, 'Config must merge claude-style (91) + ask-guide (10) + prompt-rewriter (12) + a2ui (2) fields')
@@ -111,12 +111,16 @@ for (const route of [
   'web:exact:/dsh-claude-style/prices',
   'web:exact:/dsh-claude-style/session-cost',
   'web:exact:/dsh-claude-style/appearance-overlays',
+  'web:exact:/dsh-codex-continuity/api',
 ]) assert.ok(routes.includes(route), `missing route ${route}`)
 
 for (const hook of ['agent/created', 'agent/disposed']) {
   assert.ok(hooks.includes(hook), `missing Ask Guide hook ${hook}`)
 }
 assert.ok(hooks.includes('session/disposed'), 'missing A2UI session/disposed hook')
+for (const hook of ['session/event', 'goal/changed', 'agent/created', 'agent/error']) {
+  assert.ok(hooks.includes(hook), `missing Continuity hook ${hook}`)
+}
 for (const tool of ['a2ui_render', 'a2ui_ask']) {
   assert.ok(tools.includes(tool), `missing A2UI tool ${tool}`)
 }
@@ -128,7 +132,7 @@ for (const command of ['a2ui', 'a2ui-answer']) {
   assert.ok(commands.includes(command), `missing A2UI command ${command}`)
 }
 assert.equal(new Set(routes).size, routes.length, 'routes must not be registered twice')
-assert.ok(routes.length >= 25, `expected all four host halves to register routes, got ${routes.length}`)
+assert.ok(routes.length >= 25, `expected all five host halves to register routes, got ${routes.length}`)
 
-console.log('PASS merged host: Config has 115 fields from four components; routes, tools, prompts, commands and hooks register once')
+console.log('PASS merged host: Config has 115 fields from five components; routes, tools, prompts, commands and hooks register once')
 process.exit(0)

@@ -1,0 +1,68 @@
+{
+  "name": "dsh-continuity-unified",
+  "version": "3.0.0-local.6",
+  "description": "统一的 DSH 模型选择器与持续模式：ModelGlance 的搜索、收藏与提供商筛选，整合 Continuity 的推理滑轨、∞ 持续模式、定时/用量与双主题。",
+  "icon": "./icon.svg",
+  "license": "MIT",
+  "author": "guishen101",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/guishen101/dsh-codex-continuity.git"
+  },
+  "bugs": {
+    "url": "https://github.com/guishen101/dsh-codex-continuity/issues"
+  },
+  "homepage": "https://github.com/guishen101/dsh-codex-continuity#readme",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "continuity",
+    "persistent-task",
+    "ui"
+  ],
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "LICENSE",
+    "LICENSE-MODELGLANCE",
+    "NOTICE-UNIFIED.md",
+    "README.md",
+    "test",
+    "preview",
+    "screenshots.json"
+  ],
+  "scripts": {
+    "check": "node --check lib/client.js && node --check lib/index.js",
+    "test": "node --test test/continuity.test.mjs test/continuity-model-unified.test.mjs"
+  },
+  "engines": {
+    "node": ">=22",
+    "dsh": "^0.3.0-rc.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}

@@ -1,4 +1,4 @@
-// Verification for the merged all-in-one package (Prompt Rewriter + Ask Guide + Claude Code Style + A2UI).
+// Verification for the merged all-in-one package (Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified).
 // Run: node tests/test-merge.mjs
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -45,6 +45,9 @@ for (const file of [
   'components/claude-style/packages/client/src/features/sodium/LICENSE',
   'components/a2ui/lib/index.js', 'components/a2ui/package.json',
   'components/a2ui/LICENSE', 'components/a2ui/THIRD_PARTY_NOTICES.md',
+  'components/continuity/lib/index.js', 'components/continuity/package.json',
+  'components/continuity/LICENSE', 'components/continuity/LICENSE-MODELGLANCE',
+  'components/continuity/NOTICE-UNIFIED.md', 'components/continuity/README.md',
   'LICENSE', 'LICENSE.claude-style', 'LICENSE.ask-guide', 'LICENSE.prompt-rewriter', 'LICENSE.a2ui',
   'NOTICE.md', 'docs/MAINTENANCE.md',
 ]) {
@@ -94,12 +97,14 @@ for (const marker of [
   "import * as askGuide from './components/ask-guide/ask-guide-host.js'",
   "import * as claudeStyle from './components/claude-style/lib/host/index.js'",
   "import * as a2ui from './components/a2ui/lib/index.js'",
+  "import * as continuity from './components/continuity/lib/index.js'",
   'export const name = \'dsh-prompt-rewriter\'',
   'export const Config = z.object(dict)',
   'rewriter.apply(ctx, config)',
   'askGuide.apply(ctx, config)',
   'claudeStyle.apply(ctx, config)',
   'a2ui.apply(ctx, config)',
+  'continuity.apply(ctx)',
 ]) assert.ok(hostSource.includes(marker), `host marker missing: ${marker}`)
 
 // ---------------------------------------------------------------------------
@@ -112,18 +117,24 @@ for (const marker of [
   'const __askGuide = (() => {',
   'const __claudeStyle = (() => {',
   'const __a2ui = (() => {',
+  'const __continuity = (() => {',
   "const ROW_ID = 'dsh-prompt-rewriter'",
   '/dsh-help-me-to-ask',
   '/api/prompt-enhance',
+  '/dsh-codex-continuity/api',
   "['prompt-rewriter', __rewriter]",
   "['ask-guide', __askGuide]",
   "['claude-style', __claudeStyle]",
   "['a2ui', __a2ui]",
+  "['continuity', __continuity]",
   'component.apply(ctx, config);',
   'Ask Guide locale namespace already registered; reusing it',
+  'Continuity locale namespace already registered; reusing it',
   'key:`dsh-prompt-rewriter`',
 ]) assert.ok(clientSource.includes(marker), `client marker missing: ${marker}`)
 assert.ok(!clientSource.includes('key:`dsh-genui-a2ui`'), 'a2ui plugin-manager settings must bind to the merged row id')
+assert.ok(!clientSource.includes('data-plugin="dsh-codex-continuity"'), 'continuity CSS must not keep its standalone plugin-id exclusion')
+assert.ok(clientSource.includes('[data-slot="conversation.input.model.options"] > [data-slot-item]{'), 'continuity CSS must hide every model-options slot item in its unified view')
 assert.equal((clientSource.match(/window\.__ModuleLoader__\.load\(/g) || []).length, 1, 'exactly one module registration')
 assert.ok(clientSource.includes('data-dsh-claude-style'), 'claude-style client code is embedded')
 
@@ -364,7 +375,7 @@ requireStub.async = async (spec) => {
 const plugin = registered.factory(requireStub)
 assert.equal(plugin.name, 'dsh-prompt-rewriter')
 assert.equal(typeof plugin.apply, 'function')
-for (const service of ['slots', 'locale', 'remote', 'remote.session', 'configForms']) {
+for (const service of ['slots', 'locale', 'remote', 'remote.session', 'configForms', 'modelDirectories']) {
   assert.ok(plugin.inject.includes(service), `missing injected service ${service}`)
 }
 
@@ -449,7 +460,13 @@ assert.ok(
   !byKey('plugins.bundle.config', 'dsh-genui-a2ui'),
   'A2UI plugin-manager settings must not keep the old bundle key',
 )
-assert.deepEqual([...new Set(locales)].sort(), ['dsh-help-me-to-ask', 'prompt-enhance'])
+// Continuity Unified: one priority -1 occupant of the model slot, backed by
+// its own locale namespace and the per-session model directory.
+const modelSlot = slots.find((slot) => slot.name === 'conversation.input.model' && slot.priority === -1)
+assert.ok(modelSlot, 'Continuity unified model slot missing')
+assert.equal(modelSlot.locale, 'modelGlance', 'Continuity model slot must use its locale namespace')
+assert.equal(typeof modelSlot.inject, 'function', 'Continuity model slot must inject the session directory')
+assert.deepEqual([...new Set(locales)].sort(), ['dsh-help-me-to-ask', 'modelGlance', 'prompt-enhance'])
 assert.deepEqual([...new Set(configRows)], ['dsh-prompt-rewriter'], 'every config form must bind to the merged row id')
 assert.deepEqual(effectErrors, [], 'no effect callback threw')
 assert.notEqual(body.getAttribute('data-dsh-claude-style'), null, 'claude-style apply claimed the page')
@@ -485,6 +502,35 @@ assert.ok(slots.length > slotsBeforeDuplicate, 'components after a failing one m
 assert.notEqual(body.getAttribute('data-dsh-claude-style'), null, 'claude-style still claims the page after a duplicate locale error')
 assert.deepEqual(effectErrors, [], 'duplicate locale must be handled inside Ask Guide, not by effect failure')
 
-console.log('PASS merged client factory: Prompt Rewriter + Ask Guide + Claude Code Style + A2UI load from one module')
+// A standalone Continuity Unified (or ModelGlance) in the same profile also
+// claims the `modelGlance` namespace. Continuity must reuse it without
+// throwing inside its effect.
+const slotsBeforeModelDuplicate = slots.length
+const duplicateModelCtx = {
+  ...ctx,
+  locale: {
+    register(ns) {
+      if (ns === 'modelGlance') throw new Error('locale namespace "modelGlance" already has locale "en"')
+      return () => {}
+    },
+    bind() { return (key) => key },
+  },
+  slots: {
+    inject(_name, factory) {
+      const result = factory()
+      if (result && typeof result.next === 'function') {
+        let step = result.next()
+        while (!step.done) step = result.next()
+      }
+      return result
+    },
+    register(meta) { slots.push(meta); return () => {} },
+  },
+}
+plugin.apply(duplicateModelCtx)
+assert.ok(slots.length > slotsBeforeModelDuplicate, 'continuity must still register its model slot after a duplicate locale error')
+assert.deepEqual(effectErrors, [], 'duplicate modelGlance locale must be handled inside Continuity, not by effect failure')
+
+console.log('PASS merged client factory: Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified load from one module')
 console.log('PASS merged package: one Loader row, one config form, chunks and licences shipped')
 process.exit(0)

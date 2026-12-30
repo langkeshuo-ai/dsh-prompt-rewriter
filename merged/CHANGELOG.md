@@ -2,6 +2,32 @@
 
 本文件只记录 `merged/` 一体化包的版本。Prompt Rewriter 的上游历史与本地定制日志见仓库根目录 [CHANGELOG.md](../CHANGELOG.md)。
 
+## [2.3.0-local.1] - 2026-12-30
+
+**中文**
+
+### 新增
+
+- 合并第五个组件 **Continuity Unified**（`dsh-continuity-unified@3.0.0-local.6`，`components/continuity/`）：统一的模型选择器（搜索/收藏/服务商筛选）+ 推理档位滑轨（DSH 蓝 / 星云紫）+ ∞ 持续模式（不定时/定时、Token 预算、目标），Host 注册 `/dsh-codex-continuity/api` 并监听 `session/event`、`goal/changed`、`agent/created`、`agent/error`。
+- 合并包仍只有一条 Loader 行、一个模块注册；Config 仍为 115 个字段（Continuity 不新增字段），状态文件沿用 `~/.dsh/dsh-codex-continuity/state.json`。
+
+### 变更
+
+- 构建脚本新增 Continuity 工厂提取与两处改写：去掉模型菜单 CSS 里的 `:not([data-plugin="dsh-codex-continuity"])`（否则合并后 Claude Style 的 options 条目会露出来），并给 `modelGlance` locale 注册加 `try/catch` 复用已有命名空间；五个组件的 `apply()` 继续互相隔离。
+- 测试、门禁与维护文档同步：`test-merge` 断言 Continuity 模型槽位（`conversation.input.model`，priority -1，locale `modelGlance`）与重复 locale 容错；`test-host` 断言 `/dsh-codex-continuity/api` 路由与四个钩子；`gate` 覆盖 Continuity 文件、许可与标记；MAINTENANCE 新增 §2.5 与 §7.2。
+
+**English**
+
+### Added
+
+- Merged a fifth component, **Continuity Unified** (`dsh-continuity-unified@3.0.0-local.6`, `components/continuity/`): unified model selector (search / favourites / provider filter), reasoning-effort rail (DSH Blue / Nebula Purple) and ∞ persistent mode (untimed or timed, token budget, objective). Its Host registers `/dsh-codex-continuity/api` and listens to `session/event`, `goal/changed`, `agent/created`, `agent/error`.
+- The merged package still has one Loader row and one module registration; Config stays at 115 fields (Continuity adds none) and state remains at `~/.dsh/dsh-codex-continuity/state.json`.
+
+### Changed
+
+- The build script extracts the Continuity factory and applies two rewrites: drop `:not([data-plugin="dsh-codex-continuity"])` from the model-menu CSS (otherwise Claude Style's options items would show up after merging), and wrap the `modelGlance` locale registration in `try/catch` to reuse an existing namespace. All five components' `apply()` calls stay isolated from each other.
+- Tests, gate and maintenance docs updated: `test-merge` asserts the Continuity model slot (`conversation.input.model`, priority -1, locale `modelGlance`) and duplicate-locale tolerance; `test-host` asserts the `/dsh-codex-continuity/api` route and four hooks; `gate` covers Continuity files, licences and markers; MAINTENANCE gains §2.5 and §7.2.
+
 ## [2.2.0-local.3] - 2026-12-29
 
 **中文**

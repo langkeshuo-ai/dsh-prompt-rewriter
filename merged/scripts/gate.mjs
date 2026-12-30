@@ -87,6 +87,9 @@ const mustMatchDisk = [
   'components/claude-style/lib/model-descriptions.json',
   'components/a2ui/lib/index.js', 'components/a2ui/package.json',
   'components/a2ui/LICENSE', 'components/a2ui/THIRD_PARTY_NOTICES.md',
+  'components/continuity/lib/index.js', 'components/continuity/package.json',
+  'components/continuity/LICENSE', 'components/continuity/LICENSE-MODELGLANCE',
+  'components/continuity/NOTICE-UNIFIED.md', 'components/continuity/README.md',
   'LICENSE', 'LICENSE.claude-style', 'LICENSE.ask-guide', 'LICENSE.prompt-rewriter', 'LICENSE.a2ui',
   'NOTICE.md', 'NOTICE.prompt-rewriter.md', 'CHANGELOG.md', 'README.md',
   'docs/MAINTENANCE.md', 'VERSIONING.md',
@@ -155,6 +158,8 @@ const runtimeAssets = [
   'components/claude-style/package.json',
   'components/a2ui/lib/index.js',
   'components/a2ui/package.json',
+  'components/continuity/lib/index.js',
+  'components/continuity/package.json',
 ]
 const missingAssets = runtimeAssets.filter((file) => !shipped.has(file))
 check('runtime assets (json / fonts / assets) ship', missingAssets.length === 0, missingAssets.join(', ') || `${runtimeAssets.length} checked`)
@@ -164,16 +169,19 @@ check('claude-style component package.json keeps its dsh field', claudePkg.dsh !
 // --- 5. one row, one client module, chunks beside client.js ----------------
 const cordis = fs.readFileSync(`${BUNDLE}/cordis.patch.yml`, 'utf8')
 check('exactly one merged Loader row', (cordis.match(/- id: dsh-prompt-rewriter/g) || []).length === 1)
-check('no standalone claude-style / Ask Guide / A2UI rows', !/- id: (dsh-claude-style|dsh-help-me-to-ask|dsh-genui-a2ui)/u.test(cordis))
+check('no standalone claude-style / Ask Guide / A2UI / Continuity rows', !/- id: (dsh-claude-style|dsh-help-me-to-ask|dsh-genui-a2ui|continuity-unified|dsh-continuity-unified)/u.test(cordis))
 
 const clientSource = fs.readFileSync(`${BUNDLE}/client.js`, 'utf8')
 check('client registers exactly one module', (clientSource.match(/window\.__ModuleLoader__\.load\(/g) || []).length === 1)
 check('client module id is dsh-prompt-rewriter', clientSource.includes("id: 'dsh-prompt-rewriter'"))
-for (const marker of ['const __rewriter = (() => {', 'const __askGuide = (() => {', 'const __claudeStyle = (() => {', 'const __a2ui = (() => {']) {
+for (const marker of ['const __rewriter = (() => {', 'const __askGuide = (() => {', 'const __claudeStyle = (() => {', 'const __a2ui = (() => {', 'const __continuity = (() => {']) {
   check(`client embeds ${marker}`, clientSource.includes(marker))
 }
 check('client embeds claude-style markup hooks', clientSource.includes('data-dsh-claude-style'))
 check('client embeds A2UI markup hooks', clientSource.includes('data-a2ui-turn-tail') && clientSource.includes('a2ui_render'))
+check('client embeds Continuity markup hooks', clientSource.includes('/dsh-codex-continuity/api') && clientSource.includes('data-dcc-view'))
+check('continuity CSS no longer keys off its standalone plugin id', !clientSource.includes('data-plugin="dsh-codex-continuity"'))
+check('continuity locale namespace is tolerated when duplicated', clientSource.includes('Continuity locale namespace already registered; reusing it'))
 check('A2UI plugin-manager settings bind to the merged row id', clientSource.includes('key:`dsh-prompt-rewriter`') && !clientSource.includes('key:`dsh-genui-a2ui`'))
 // Chunks are referenced either by the claude-style loader table (`chunk:"..."`)
 // or by A2UI's direct lazy imports (`require.async('./client.runtime.js')`),

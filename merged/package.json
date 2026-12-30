@@ -1,7 +1,7 @@
 {
 	"name": "dsh-prompt-rewriter",
-	"version": "2.2.0-local.3",
-	"description": "All-in-one DeepSeek Harness plugin: Prompt Rewriter + Ask Guide + Claude Code Style + A2UI in one package and one Loader row.",
+	"version": "2.3.0-local.1",
+	"description": "All-in-one DeepSeek Harness plugin: Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified in one package and one Loader row.",
 	"type": "module",
 	"icon": "icon.svg",
 	"exports": {
@@ -49,6 +49,12 @@
 		"components/a2ui/package.json",
 		"components/a2ui/LICENSE",
 		"components/a2ui/THIRD_PARTY_NOTICES.md",
+		"components/continuity/lib/index.js",
+		"components/continuity/package.json",
+		"components/continuity/LICENSE",
+		"components/continuity/LICENSE-MODELGLANCE",
+		"components/continuity/NOTICE-UNIFIED.md",
+		"components/continuity/README.md",
 		"LICENSE",
 		"LICENSE.prompt-rewriter",
 		"LICENSE.ask-guide",
@@ -97,7 +103,9 @@
 		"theme",
 		"claude-code",
 		"a2ui",
-		"generative-ui"
+		"generative-ui",
+		"continuity",
+		"model-selector"
 	],
 	"license": "MIT",
 	"author": "langkeshuo-ai (merged build); upstream authors: huaguoxingkong, Nwflower, 01Virex and others",
@@ -146,7 +154,7 @@
 		}
 	},
 	"scripts": {
-		"check": "node --check index.js && node --check client.js && node --check components/prompt-rewriter/index.js && node --check components/ask-guide/ask-guide-host.js && node --check components/claude-style/lib/host/index.js && node --check components/a2ui/lib/index.js",
+		"check": "node --check index.js && node --check client.js && node --check components/prompt-rewriter/index.js && node --check components/ask-guide/ask-guide-host.js && node --check components/claude-style/lib/host/index.js && node --check components/a2ui/lib/index.js && node --check components/continuity/lib/index.js",
 		"test": "node tests/test-merge.mjs && node tests/test-host.mjs",
 		"gate": "node scripts/gate.mjs",
 		"pack": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && npm pack --pack-destination dist"

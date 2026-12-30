@@ -1,8 +1,9 @@
-# Merged bundle patch: ONE row loads Prompt Rewriter + Ask Guide + Claude Code Style.
+# Merged bundle patch: ONE row loads Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified.
 # The row id stays `dsh-prompt-rewriter` so existing profile config overrides,
 # settings namespaces and the merged Config form keep working after migration.
-# Never add a second row for dsh-claude-style here: the merged Host half already
-# calls its apply() and would register /dsh-claude-style routes twice.
+# Never add a second row for dsh-claude-style / Ask Guide / A2UI / Continuity here:
+# the merged Host half already calls their apply() and would register the same
+# routes, slots and locale namespaces twice.
 - insert:
     - id: dsh-prompt-rewriter
       name: dsh-prompt-rewriter

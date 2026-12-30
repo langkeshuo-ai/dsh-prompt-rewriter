@@ -1,6 +1,6 @@
 # dsh-prompt-rewriter（一体化合并包）
 
-一个包、一条 Loader 行，同时提供四套能力：
+一个包、一条 Loader 行，同时提供五套能力：
 
 | 组件 | 来源 | 作用 |
 |---|---|---|
@@ -8,6 +8,7 @@
 | **Ask Guide** | `components/ask-guide/`（`dsh-help-me-to-ask@1.0.5` 定制版） | 新会话首条消息过于宽泛时先发澄清卡，回答后生成任务简报；首条消息前拦截，不额外消耗对话 token |
 | **Claude Code Style** | `components/claude-style/`（`dsh-claude-style@0.24.0`） | Claude Code Desktop 风格主题：暖色/深色配色、模型选择器、思考强度、权限切换、统计栏、账户抽屉、Sodium 渲染引擎、吉祥物等 |
 | **A2UI** | `components/a2ui/`（`dsh-genui-a2ui@0.5.22`，fork `langkeshuo-ai/dsh-genui-a2ui`） | 生成式交互界面：结构化卡片/表单/图表/Mermaid 与 `arch-graph` 架构图；输入框左侧 Claude 星爆开关；`/a2ui`、`/a2ui-answer` 命令 |
+| **Continuity Unified** | `components/continuity/`（`dsh-continuity-unified@3.0.0-local.6`，基于 `guishen101/dsh-codex-continuity` + `DavidLiu12-code/dsh-model-glance`） | 统一的模型选择器与持续模式：模型搜索/收藏/服务商筛选 + 推理档位滑轨（DSH 蓝 / 星云紫）+ ∞ 持续档（不定时/定时、Token 预算、目标）；`/dsh-codex-continuity/api` |
 
 > 本目录 `merged/` 才是**可安装的一体化包**；仓库根目录是 Prompt Rewriter 组件源码（便于继续同步上游与跑它自己的测试）。构建与维护规则见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md)。
 
@@ -16,9 +17,9 @@
 在仓库根目录执行：
 
 ```sh
-node scripts/build-merged.mjs      # 从四个组件生成 merged/client.js、chunks 与 merged/components/**
+node scripts/build-merged.mjs      # 从五个组件生成 merged/client.js、chunks 与 merged/components/**
 npm run test:merged                # 合并包测试（客户端沙箱 + Host 路由/Config/工具/命令）
-npm run pack:merged                # 生成 dist/dsh-prompt-rewriter-2.2.0-local.3.tgz
+npm run pack:merged                # 生成 dist/dsh-prompt-rewriter-2.3.0-local.1.tgz
 npm run gate:merged                # 产物门禁（tarball、清单、导入图、许可、标记、可复现）
 ```
 
@@ -32,30 +33,31 @@ npm run check && npm test && npm run pack && npm run gate
 安装到 DSH desktop profile：
 
 ```sh
-dsh plugin --profile desktop add <仓库>/dist/dsh-prompt-rewriter-2.2.0-local.3.tgz
+dsh plugin --profile desktop add <仓库>/dist/dsh-prompt-rewriter-2.3.0-local.1.tgz
 ```
 
 安装后**完整重启 DSH**（Host 入口与路由变化不会热更新）。从「独立 `dsh-claude-style` + 旧合并包」迁移的步骤、profile 配置合并方式与回滚办法，见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md) 的「安装与迁移」一节。
 
 ## 配置
 
-所有设置都在 profile 的 `cordis.patch.yml` 里同一条 `dsh-prompt-rewriter` 行下，由 `merged/index.js` 动态合并四个组件的 `Config`（共 115 个字段）：
+所有设置都在 profile 的 `cordis.patch.yml` 里同一条 `dsh-prompt-rewriter` 行下，由 `merged/index.js` 动态合并五个组件的 `Config`（共 115 个字段；Continuity Unified 没有新增 Config 字段）：
 
 - Prompt Rewriter：`useCustomModel`、`enhanceProvider`、`enhanceModel`、`referenceImages`、`referenceFiles`、`referenceContext`、`shortcutEnabled`、`ruleSet`、`promptStyle`、`promptStructure`、`referenceProject`、`customRules`
 - Ask Guide：`enabled`（Ask Guide 总开关，**不是** Claude Style 的开关）、`triggerMode`、`maxClarifyRounds`、`watchTurns`、`briefConfirm`、`soundAlert`、`brainProvider`、`brainModel`、`brainEffort`、`cardClaimWaitMs`
 - Claude Code Style：`brand`、`palette`、`typeface`、`sodium`、`homeLayout`、`messageActions`、`sessionPanel`、`billingCurrency`、`rewindCheckpoints` 等 91 个字段（完整列表由 `components/claude-style/lib/host/settings.js` 的 `PREFS` 决定）
 - A2UI：`defaultEnabled`、`stateFile`（状态文件默认 `~/.dsh/dsh-genui-a2ui-state.json`，`null` 表示不持久化）
+- Continuity Unified：无 Config 字段；配色、持续模式、定时与预算沿用原状态文件 `~/.dsh/dsh-codex-continuity/state.json` 与 `/dsh-codex-continuity/api`
 
-**不要**再为 `dsh-claude-style` / `ui-skin-claude-style` / `dsh-help-me-to-ask` / `dsh-genui-a2ui` 保留独立行：路由、槽位与工具会重复注册。
+**不要**再为 `dsh-claude-style` / `ui-skin-claude-style` / `dsh-help-me-to-ask` / `dsh-genui-a2ui` / `dsh-continuity-unified`（`continuity-unified` 行）保留独立行：路由、槽位、locale 命名空间与工具会重复注册。
 
 ## 内部结构
 
 ```
 merged/
-├─ index.js              Host 入口：合并 Config，依次调用四个组件的 apply
-├─ client.js             生成物：四个浏览器工厂合成一个模块（id dsh-prompt-rewriter）
+├─ index.js              Host 入口：合并 Config，依次调用五个组件的 apply
+├─ client.js             生成物：五个浏览器工厂合成一个模块（id dsh-prompt-rewriter）
 ├─ client.*.js           生成物：Claude Style 的 9 个 + A2UI 的 4 个特性 chunk（注册 id 已改写）
-├─ components/           生成物：四个组件的运行期文件（prompt-rewriter 只带 host/rules）
+├─ components/           生成物：五个组件的运行期文件（prompt-rewriter 只带 host/rules）
 ├─ cordis.patch.yml      唯一一行：id/name 均为 dsh-prompt-rewriter
 ├─ package.json          合并包清单（files 白名单、dsh.client、engines）
 ├─ locale/               合并后的插件标题与描述
@@ -74,3 +76,4 @@ merged/
 - Ask Guide：MIT，见 `LICENSE.ask-guide`。
 - Claude Code Style：MIT（Copyright (c) 2026 Nwflower），**但 Sodium 渲染引擎按 PolyForm Shield License 1.0.0 授权**，见 `LICENSE.claude-style`、`components/claude-style/docs/NOTICE.md`、`components/claude-style/packages/client/src/features/sodium/LICENSE`；第三方组件见 `components/claude-style/docs/THIRD_PARTY_NOTICES.md`。
 - A2UI：MIT，见 `LICENSE.a2ui`、`components/a2ui/LICENSE`、`components/a2ui/THIRD_PARTY_NOTICES.md`。
+- Continuity Unified：MIT（`guishen101/dsh-codex-continuity`），内嵌的 ModelGlance 界面同为 MIT（`DavidLiu12-code/dsh-model-glance`），见 `components/continuity/LICENSE`、`components/continuity/LICENSE-MODELGLANCE`、`components/continuity/NOTICE-UNIFIED.md`。

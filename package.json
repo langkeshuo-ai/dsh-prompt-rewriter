@@ -92,7 +92,7 @@
 		"prepublishOnly": "npm run check && npm test && npm run gate",
 		"pack": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && npm pack --pack-destination dist",
 		"build:merged": "node scripts/build-merged.mjs",
-		"check:merged": "node --check merged/index.js && node --check merged/client.js && node --check merged/components/prompt-rewriter/index.js && node --check merged/components/ask-guide/ask-guide-host.js && node --check merged/components/claude-style/lib/host/index.js && node --check merged/components/a2ui/lib/index.js",
+		"check:merged": "node --check merged/index.js && node --check merged/client.js && node --check merged/components/prompt-rewriter/index.js && node --check merged/components/ask-guide/ask-guide-host.js && node --check merged/components/claude-style/lib/host/index.js && node --check merged/components/a2ui/lib/index.js && node --check merged/components/continuity/lib/index.js",
 		"test:merged": "node merged/tests/test-merge.mjs && node merged/tests/test-host.mjs",
 		"pack:merged": "node scripts/build-merged.mjs && node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && npm pack ./merged --pack-destination dist",
 		"gate:merged": "node merged/scripts/gate.mjs"
