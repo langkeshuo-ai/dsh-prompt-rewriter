@@ -183,6 +183,29 @@ check('client embeds Continuity markup hooks', clientSource.includes('/dsh-codex
 check('continuity CSS no longer keys off its standalone plugin id', !clientSource.includes('data-plugin="dsh-codex-continuity"'))
 check('continuity locale namespace is tolerated when duplicated', clientSource.includes('Continuity locale namespace already registered; reusing it'))
 check('A2UI plugin-manager settings bind to the merged row id', clientSource.includes('key:`dsh-prompt-rewriter`') && !clientSource.includes('key:`dsh-genui-a2ui`'))
+// Component switches: five gated child fibers + a merged-level switches panel.
+check('client switch layer registers its own locale namespace', clientSource.includes("const __SWITCH_NS = 'dsh-prompt-rewriter.components'"))
+check('client switch layer mounts each component in a child fiber', ['prompt-rewriter', 'ask-guide', 'claude-style', 'a2ui', 'continuity'].every((label) => clientSource.includes(`ctx.plugin(`) && clientSource.includes(`'${label}'`)) && clientSource.includes('component.apply(childCtx, childConfig)'))
+check('client switch layer reacts to synced volatile switches', clientSource.includes('ref.subscribe(') && clientSource.includes('function __switchOn(config, key)'))
+check('client switch layer waits for pending disposal before remounting', clientSource.includes('if (pending.has(label)) continue'))
+check(
+  'client switch panel renders five toggles for this bundle only',
+  clientSource.includes('function __ComponentsPanel(props)')
+    && clientSource.includes("if (!pkg || pkg.name !== 'dsh-prompt-rewriter') return null")
+    && clientSource.includes('function __ComponentsCard(props)')
+    && clientSource.includes('__SWITCH_DICTIONARIES'),
+)
+check(
+  'client switch panel uses the list slot plugins.bundle.settings',
+  clientSource.includes("name: 'plugins.bundle.settings'")
+    && clientSource.includes("id: 'dsh-prompt-rewriter.switches'")
+    && !/name:\s*'plugins\.bundle\.config',\s*key:\s*__SWITCH_ROW_ID/.test(clientSource),
+)
+const hostSource = fs.readFileSync(`${BUNDLE}/index.js`, 'utf8')
+check('host Config declares five volatile component switches', ['enablePromptRewriter', 'enableAskGuide', 'enableClaudeStyle', 'enableA2ui', 'enableContinuity'].every((key) => hostSource.includes(`${key}: z`)) && hostSource.includes('.volatile()'))
+check('host switch layer gates components through child fibers', hostSource.includes('ctx.plugin(') && hostSource.includes("loader/volatile-update") && hostSource.includes('component.apply(childCtx, childConfig)'))
+check('host switch layer waits for pending disposal before remounting', hostSource.includes('if (pending.has(label)) continue'))
+check('host switch layer keeps every component switchable by name', ['prompt-rewriter', 'ask-guide', 'claude-style', 'a2ui', 'continuity'].every((label) => hostSource.includes(`'${label}'`)))
 // Chunks are referenced either by the claude-style loader table (`chunk:"..."`)
 // or by A2UI's direct lazy imports (`require.async('./client.runtime.js')`),
 // and A2UI's runtime chunk in turn lazy-loads the echarts/mermaid chunks.

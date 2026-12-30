@@ -2,6 +2,34 @@
 
 本文件只记录 `merged/` 一体化包的版本。Prompt Rewriter 的上游历史与本地定制日志见仓库根目录 [CHANGELOG.md](../CHANGELOG.md)。
 
+## [2.4.0-local.1] - 2026-12-30
+
+**中文**
+
+### 新增
+
+- 五个组件各自拥有独立的运行时开关（volatile 布尔字段，默认开启）：`enablePromptRewriter`、`enableAskGuide`、`enableClaudeStyle`、`enableA2ui`、`enableContinuity`；合并包 Config 从 115 增至 120 个字段。
+- 插件详情页新增「组件开关」面板（注册到 `plugins.bundle.settings` 列表槽位，位于 A2UI 设置面板与「包含的组件」列表之间）：可逐个关闭/开启组件，立即生效，无需重启或卸载；各组件自己的设置保持不变。
+- Host 与客户端都让每个启用的组件运行在各自的 Cordis 子 fiber 中：关闭开关会释放该组件注册的路由、钩子、工具、命令、槽位与样式；重新开启会挂载新的子 fiber。开关面板本身不受开关控制，始终可用。
+
+### 变更
+
+- Host 监听 `loader/volatile-update`、客户端订阅同步后的 `SyncedConfigRef` 实时同步开关；卸载异步完成前不会重复挂载同一组件，避免路由/槽位重复注册。
+- 测试、门禁与文档同步：`test-host` 覆盖 120 字段与静态/动态/快速切换；`test-merge` 覆盖客户端子 fiber 挂载/释放、面板槽位与 bundle 过滤；`gate` 新增开关字段、子 fiber 与槽位断言；MAINTENANCE 新增 §2.6。
+
+**English**
+
+### Added
+
+- Each of the five components now has its own runtime switch (volatile boolean, default on): `enablePromptRewriter`, `enableAskGuide`, `enableClaudeStyle`, `enableA2ui`, `enableContinuity`; the merged Config grows from 115 to 120 fields.
+- The plugin detail page gains a "Components" panel (registered into the `plugins.bundle.settings` list slot, between A2UI's settings panel and the "Included components" list): turn any component off or on individually, effective immediately, without restarting or uninstalling; each component keeps its own settings.
+- Host and client now run every enabled component in its own Cordis child fiber: switching off releases the routes, hooks, tools, commands, slots and styles that component registered; switching back on mounts a fresh child fiber. The switches panel itself is never gated.
+
+### Changed
+
+- The Host listens to `loader/volatile-update` and the client subscribes to the synced `SyncedConfigRef`s; a component is never remounted before its asynchronous disposal settles, so routes and slots are never registered twice.
+- Tests, gate and docs updated: `test-host` covers 120 fields plus static, live and rapid toggling; `test-merge` covers client child-fiber mount/dispose, the panel slot and bundle filtering; `gate` adds switch-field, child-fiber and slot assertions; MAINTENANCE gains §2.6.
+
 ## [2.3.0-local.1] - 2026-12-30
 
 **中文**

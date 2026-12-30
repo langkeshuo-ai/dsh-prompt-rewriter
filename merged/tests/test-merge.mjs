@@ -100,11 +100,22 @@ for (const marker of [
   "import * as continuity from './components/continuity/lib/index.js'",
   'export const name = \'dsh-prompt-rewriter\'',
   'export const Config = z.object(dict)',
-  'rewriter.apply(ctx, config)',
-  'askGuide.apply(ctx, config)',
-  'claudeStyle.apply(ctx, config)',
-  'a2ui.apply(ctx, config)',
-  'continuity.apply(ctx)',
+  // Component switches: volatile fields + child-fiber gating.
+  'enablePromptRewriter: z',
+  'enableAskGuide: z',
+  'enableClaudeStyle: z',
+  'enableA2ui: z',
+  'enableContinuity: z',
+  '.volatile()',
+  "ctx.plugin(",
+  "loader/volatile-update",
+  "['prompt-rewriter', 'enablePromptRewriter', rewriter]",
+  "['ask-guide', 'enableAskGuide', askGuide]",
+  "['claude-style', 'enableClaudeStyle', claudeStyle]",
+  "['a2ui', 'enableA2ui', a2ui]",
+  "['continuity', 'enableContinuity', continuity]",
+  'component.apply(childCtx, childConfig)',
+  'dsh-prompt-rewriter: component switches',
 ]) assert.ok(hostSource.includes(marker), `host marker missing: ${marker}`)
 
 // ---------------------------------------------------------------------------
@@ -122,12 +133,22 @@ for (const marker of [
   '/dsh-help-me-to-ask',
   '/api/prompt-enhance',
   '/dsh-codex-continuity/api',
-  "['prompt-rewriter', __rewriter]",
-  "['ask-guide', __askGuide]",
-  "['claude-style', __claudeStyle]",
-  "['a2ui', __a2ui]",
-  "['continuity', __continuity]",
-  'component.apply(ctx, config);',
+  // Component switch layer: five gated child fibers + merged-level panel.
+  "const __SWITCH_NS = 'dsh-prompt-rewriter.components'",
+  "['prompt-rewriter', 'enablePromptRewriter', __rewriter]",
+  "['ask-guide', 'enableAskGuide', __askGuide]",
+  "['claude-style', 'enableClaudeStyle', __claudeStyle]",
+  "['a2ui', 'enableA2ui', __a2ui]",
+  "['continuity', 'enableContinuity', __continuity]",
+  'function __ComponentsPanel(props)',
+  "if (!pkg || pkg.name !== 'dsh-prompt-rewriter') return null",
+  'function __ComponentsCard(props)',
+  "name: 'plugins.bundle.settings'",
+  "id: 'dsh-prompt-rewriter.switches'",
+  'component.apply(childCtx, childConfig)',
+  'component.apply(ctx, config)',
+  'ref.subscribe(',
+  'dsh-prompt-rewriter: component switches',
   'Ask Guide locale namespace already registered; reusing it',
   'Continuity locale namespace already registered; reusing it',
   'key:`dsh-prompt-rewriter`',
@@ -460,13 +481,21 @@ assert.ok(
   !byKey('plugins.bundle.config', 'dsh-genui-a2ui'),
   'A2UI plugin-manager settings must not keep the old bundle key',
 )
+assert.ok(
+  slots.some((slot) => slot.name === 'plugins.bundle.settings' && slot.id === 'dsh-prompt-rewriter.switches' && slot.locale === 'dsh-prompt-rewriter.components'),
+  'merged component switches panel must register into plugins.bundle.settings',
+)
+assert.ok(
+  !slots.some((slot) => slot.name === 'plugins.bundle.config' && slot.locale === 'dsh-prompt-rewriter.components'),
+  'switches panel must not compete with A2UI for the keyed plugins.bundle.config cell',
+)
 // Continuity Unified: one priority -1 occupant of the model slot, backed by
 // its own locale namespace and the per-session model directory.
 const modelSlot = slots.find((slot) => slot.name === 'conversation.input.model' && slot.priority === -1)
 assert.ok(modelSlot, 'Continuity unified model slot missing')
 assert.equal(modelSlot.locale, 'modelGlance', 'Continuity model slot must use its locale namespace')
 assert.equal(typeof modelSlot.inject, 'function', 'Continuity model slot must inject the session directory')
-assert.deepEqual([...new Set(locales)].sort(), ['dsh-help-me-to-ask', 'modelGlance', 'prompt-enhance'])
+assert.deepEqual([...new Set(locales)].sort(), ['dsh-help-me-to-ask', 'dsh-prompt-rewriter.components', 'modelGlance', 'prompt-enhance'])
 assert.deepEqual([...new Set(configRows)], ['dsh-prompt-rewriter'], 'every config form must bind to the merged row id')
 assert.deepEqual(effectErrors, [], 'no effect callback threw')
 assert.notEqual(body.getAttribute('data-dsh-claude-style'), null, 'claude-style apply claimed the page')
@@ -531,6 +560,145 @@ plugin.apply(duplicateModelCtx)
 assert.ok(slots.length > slotsBeforeModelDuplicate, 'continuity must still register its model slot after a duplicate locale error')
 assert.deepEqual(effectErrors, [], 'duplicate modelGlance locale must be handled inside Continuity, not by effect failure')
 
+// ---------------------------------------------------------------------------
+// Component switches (client half): each enabled component runs in its own
+// child fiber; flipping a synced switch mounts / disposes it live.
+// ---------------------------------------------------------------------------
+{
+  const switchSlots = []
+  const switchComponents = new Map()
+  const switchLocales = []
+  const switchRows = []
+  const switchFibers = []
+  const switchErrors = []
+  const switchForm = {
+    id: 'dsh-prompt-rewriter',
+    snapshot: { status: 'ready', writable: true, values: { enableA2ui: false } },
+    subscribe() { return () => {} },
+    getSnapshot() { return this.snapshot },
+    mutate() { return Promise.resolve(true) },
+  }
+  const switchCtx = {
+    ...ctx,
+    slots: {
+      inject(_name, factory) {
+        const result = factory()
+        if (result && typeof result.next === 'function') {
+          let step = result.next()
+          while (!step.done) step = result.next()
+        }
+        return result
+      },
+      register(meta, component) {
+        switchSlots.push(meta)
+        if (component !== undefined) switchComponents.set(meta.name + '|' + (meta.id ?? meta.key ?? ''), component)
+        return () => {}
+      },
+    },
+    locale: {
+      register(ns) { switchLocales.push(ns); return () => {} },
+      bind() { return (key) => key },
+    },
+    configForms: {
+      get(rowId) { switchRows.push(rowId); return switchForm },
+      adopt() { return () => {} },
+      dispose() {},
+      subscribe() { return () => {} },
+      getSnapshot() { return switchForm.snapshot },
+    },
+    plugin(spec, cfg) {
+      const fiber = {
+        name: spec?.name,
+        disposed: false,
+        dispose() { fiber.disposed = true; return Promise.resolve() },
+      }
+      switchFibers.push(fiber)
+      try {
+        spec.apply(switchCtx, cfg)
+      } catch (error) {
+        switchErrors.push(error)
+      }
+      return fiber
+    },
+  }
+  const values = { enablePromptRewriter: true, enableAskGuide: true, enableClaudeStyle: true, enableA2ui: false, enableContinuity: true }
+  const subscribers = new Map()
+  const refs = {}
+  for (const key of Object.keys(values)) {
+    const set = new Set()
+    subscribers.set(key, set)
+    refs[key] = {
+      get: () => values[key],
+      subscribe(fn) { set.add(fn); return () => set.delete(fn) },
+    }
+  }
+  const config = { ...refs }
+  const hasSlot = (name, id) => switchSlots.some((slot) => slot.name === name && slot.id === id)
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+  const fire = async (key) => {
+    for (const fn of subscribers.get(key)) fn()
+    // Disposal is asynchronous; the switch layer remounts after it settles.
+    await tick()
+  }
+  const switchPanelSlots = () => switchSlots.filter((slot) => slot.name === 'plugins.bundle.settings' && slot.locale === 'dsh-prompt-rewriter.components')
+
+  plugin.apply(switchCtx, config)
+  await tick()
+
+  assert.deepEqual(
+    switchFibers.map((fiber) => fiber.name),
+    ['dsh-prompt-rewriter:prompt-rewriter', 'dsh-prompt-rewriter:ask-guide', 'dsh-prompt-rewriter:claude-style', 'dsh-prompt-rewriter:continuity'],
+    'disabled A2UI must not get a client fiber',
+  )
+  assert.ok(hasSlot('conversation.input.right', 'prompt-enhance'), 'Prompt Rewriter mounted')
+  assert.ok(hasSlot('conversation.input.left', 'dsh-help-me-to-ask-quick'), 'Ask Guide mounted')
+  assert.ok(!hasSlot('conversation.input.left', 'dsh-genui-a2ui.tier'), 'A2UI must not mount while enableA2ui is false')
+  assert.ok(switchSlots.some((slot) => slot.name === 'conversation.input.model'), 'Continuity model slot mounted')
+  assert.equal(switchPanelSlots().length, 1, 'switches panel stays mounted even when A2UI is off')
+  assert.equal(switchPanelSlots()[0].id, 'dsh-prompt-rewriter.switches', 'switches panel registers as a list entry in plugins.bundle.settings')
+  assert.equal(
+    switchSlots.filter((slot) => slot.name === 'plugins.bundle.config' && slot.locale === 'dsh-prompt-rewriter.components').length,
+    0,
+    'switches panel must leave the keyed plugins.bundle.config cell to A2UI',
+  )
+  const panel = switchComponents.get('plugins.bundle.settings|dsh-prompt-rewriter.switches')
+  assert.equal(typeof panel, 'function', 'switches panel component registered')
+  assert.equal(panel({ subject: { kind: 'bundle', pkg: { name: 'some-other-plugin' } } }), null, 'switches panel renders nothing on other bundles pages')
+  assert.ok(switchRows.length >= 1 && switchRows.every((id) => id === 'dsh-prompt-rewriter'), 'switches panel and Ask Guide both bind to the merged row config')
+  assert.equal(switchLocales.filter((ns) => ns === 'dsh-prompt-rewriter.components').length, 1, 'switches panel registers its locale namespace once')
+  assert.deepEqual(switchErrors, [], 'no component threw while mounting')
+
+  // Turn A2UI on live.
+  const beforeOn = switchSlots.length
+  values.enableA2ui = true
+  await fire('enableA2ui')
+  assert.ok(switchSlots.length > beforeOn, 'turning enableA2ui on mounts A2UI live')
+  assert.ok(hasSlot('conversation.input.left', 'dsh-genui-a2ui.tier'), 'A2UI tier control appears after switching on')
+  assert.equal(switchPanelSlots().length, 1, 'switches panel must not register twice after a live toggle')
+
+  // Turn Continuity off live.
+  const continuityFiber = switchFibers.find((fiber) => fiber.name === 'dsh-prompt-rewriter:continuity')
+  assert.ok(continuityFiber && !continuityFiber.disposed, 'Continuity starts mounted')
+  values.enableContinuity = false
+  await fire('enableContinuity')
+  assert.equal(continuityFiber.disposed, true, 'turning enableContinuity off disposes the Continuity fiber')
+  assert.ok(hasSlot('conversation.input.right', 'prompt-enhance'), 'Prompt Rewriter stays mounted')
+  assert.ok(hasSlot('conversation.input.left', 'dsh-genui-a2ui.tier'), 'A2UI stays mounted')
+
+  // Turn Continuity back on live.
+  const beforeBack = switchSlots.length
+  values.enableContinuity = true
+  await fire('enableContinuity')
+  assert.ok(switchSlots.length > beforeBack, 'turning enableContinuity back on remounts Continuity')
+  assert.equal(
+    switchFibers.filter((fiber) => fiber.name === 'dsh-prompt-rewriter:continuity' && !fiber.disposed).length,
+    1,
+    'exactly one live Continuity fiber after toggling back on',
+  )
+  assert.deepEqual(switchErrors, [], 'no component threw while switching')
+}
+
 console.log('PASS merged client factory: Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified load from one module')
+console.log('PASS merged component switches: each bundled component runs in its own child fiber and can be switched off/on live')
 console.log('PASS merged package: one Loader row, one config form, chunks and licences shipped')
 process.exit(0)

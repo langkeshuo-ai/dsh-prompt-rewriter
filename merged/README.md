@@ -1,6 +1,6 @@
 # dsh-prompt-rewriter（一体化合并包）
 
-一个包、一条 Loader 行，同时提供五套能力：
+一个包、一条 Loader 行，同时提供五套能力，且**五个组件各自有独立开关**（不用卸载整个包就能单独关闭其中一个）：
 
 | 组件 | 来源 | 作用 |
 |---|---|---|
@@ -19,7 +19,7 @@
 ```sh
 node scripts/build-merged.mjs      # 从五个组件生成 merged/client.js、chunks 与 merged/components/**
 npm run test:merged                # 合并包测试（客户端沙箱 + Host 路由/Config/工具/命令）
-npm run pack:merged                # 生成 dist/dsh-prompt-rewriter-2.3.0-local.1.tgz
+npm run pack:merged                # 生成 dist/dsh-prompt-rewriter-2.4.0-local.1.tgz
 npm run gate:merged                # 产物门禁（tarball、清单、导入图、许可、标记、可复现）
 ```
 
@@ -33,15 +33,33 @@ npm run check && npm test && npm run pack && npm run gate
 安装到 DSH desktop profile：
 
 ```sh
-dsh plugin --profile desktop add <仓库>/dist/dsh-prompt-rewriter-2.3.0-local.1.tgz
+dsh plugin --profile desktop add <仓库>/dist/dsh-prompt-rewriter-2.4.0-local.1.tgz
 ```
 
 安装后**完整重启 DSH**（Host 入口与路由变化不会热更新）。从「独立 `dsh-claude-style` + 旧合并包」迁移的步骤、profile 配置合并方式与回滚办法，见 [docs/MAINTENANCE.md](docs/MAINTENANCE.md) 的「安装与迁移」一节。
 
+## 组件开关
+
+五个组件各自有一个 volatile 布尔开关（默认 `true`），可在**插件管理 → `dsh-prompt-rewriter` 详情页**的「组件开关」面板里逐个切换（位于 A2UI 设置面板和「包含的组件」列表之间），也可以直接写在 profile 的 `cordis.patch.yml` 里：
+
+| 开关字段 | 组件 |
+|---|---|
+| `enablePromptRewriter` | Prompt Rewriter（提示词增强） |
+| `enableAskGuide` | Ask Guide（提问引导） |
+| `enableClaudeStyle` | Claude Code Style（主题与输入框增强） |
+| `enableA2ui` | A2UI（生成式交互界面） |
+| `enableContinuity` | Continuity Unified（统一模型选择器与持续模式） |
+
+- 切换后**立即生效**，不用重启 DSH，也不用卸载整个包；各组件自己的设置保持不变。
+- Host 与客户端都让每个启用的组件运行在各自的 Cordis 子 fiber 中：关闭开关会释放该组件注册的路由、钩子、工具、命令、槽位与样式；重新开启会挂载新的子 fiber。
+- 开关面板本身不受开关控制，所以任何时候都能把组件重新打开。
+- 在 profile 里把某个字段设为 `false` 等价于在面板里关闭它，例如 `- id: dsh-prompt-rewriter` 下写 `enableA2ui: false`。
+
 ## 配置
 
-所有设置都在 profile 的 `cordis.patch.yml` 里同一条 `dsh-prompt-rewriter` 行下，由 `merged/index.js` 动态合并五个组件的 `Config`（共 115 个字段；Continuity Unified 没有新增 Config 字段）：
+所有设置都在 profile 的 `cordis.patch.yml` 里同一条 `dsh-prompt-rewriter` 行下，由 `merged/index.js` 动态合并五个组件的 `Config`（共 120 个字段：115 个组件字段 + 5 个组件开关；Continuity Unified 没有新增 Config 字段）：
 
+- 组件开关：`enablePromptRewriter`、`enableAskGuide`、`enableClaudeStyle`、`enableA2ui`、`enableContinuity`（见上节）
 - Prompt Rewriter：`useCustomModel`、`enhanceProvider`、`enhanceModel`、`referenceImages`、`referenceFiles`、`referenceContext`、`shortcutEnabled`、`ruleSet`、`promptStyle`、`promptStructure`、`referenceProject`、`customRules`
 - Ask Guide：`enabled`（Ask Guide 总开关，**不是** Claude Style 的开关）、`triggerMode`、`maxClarifyRounds`、`watchTurns`、`briefConfirm`、`soundAlert`、`brainProvider`、`brainModel`、`brainEffort`、`cardClaimWaitMs`
 - Claude Code Style：`brand`、`palette`、`typeface`、`sodium`、`homeLayout`、`messageActions`、`sessionPanel`、`billingCurrency`、`rewindCheckpoints` 等 91 个字段（完整列表由 `components/claude-style/lib/host/settings.js` 的 `PREFS` 决定）
@@ -54,8 +72,8 @@ dsh plugin --profile desktop add <仓库>/dist/dsh-prompt-rewriter-2.3.0-local.1
 
 ```
 merged/
-├─ index.js              Host 入口：合并 Config，依次调用五个组件的 apply
-├─ client.js             生成物：五个浏览器工厂合成一个模块（id dsh-prompt-rewriter）
+├─ index.js              Host 入口：合并 Config，按五个组件开关把启用的组件挂载到各自子 fiber
+├─ client.js             生成物：五个浏览器工厂合成一个模块（id dsh-prompt-rewriter），含组件开关层与「组件开关」面板
 ├─ client.*.js           生成物：Claude Style 的 9 个 + A2UI 的 4 个特性 chunk（注册 id 已改写）
 ├─ components/           生成物：五个组件的运行期文件（prompt-rewriter 只带 host/rules）
 ├─ cordis.patch.yml      唯一一行：id/name 均为 dsh-prompt-rewriter

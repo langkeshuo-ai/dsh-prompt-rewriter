@@ -42,8 +42,8 @@
 3. 从 `components/claude-style/lib/host/index.js` 导入 `* as claudeStyle`，并从 `.../lib/host/settings.js` 取 `Config`；
 4. 从 `components/a2ui/lib/index.js` 导入 `* as a2ui`（它的 `Config` 是 zod schema，没有 `.dict`，所以由 `merged/index.js` 的 `a2uiConfigDict` 镜像 `defaultEnabled`、`stateFile` 两个字段）；
 5. 从 `components/continuity/lib/index.js` 导入 `* as continuity`（无 `Config`，`apply(ctx)` 不读合并配置）；
-6. **动态合并 Config**：按 `claude-style (91) → ask-guide (10) → prompt-rewriter (12) → a2ui (2)` 的顺序把各组件字段并进 `z.object(dict)`，共 **115** 个字段；**任何重名字段都会在导入时抛错**（不会静默覆盖）；
-7. `apply(ctx, config)` 依次调用 `rewriter.apply`、`askGuide.apply`、`claudeStyle.apply`、`a2ui.apply`、`continuity.apply(ctx)`。
+6. **动态合并 Config**：按 `switches (5) → claude-style (91) → ask-guide (10) → prompt-rewriter (12) → a2ui (2)` 的顺序把各组件字段并进 `z.object(dict)`，共 **120** 个字段（含 5 个 volatile 组件开关，见 §2.6）；**任何重名字段都会在导入时抛错**（不会静默覆盖）；
+7. `apply(ctx, config)` 按五个组件开关（`enablePromptRewriter`、`enableAskGuide`、`enableClaudeStyle`、`enableA2ui`、`enableContinuity`，默认 `true`）把每个启用的组件各自挂载为一个 Cordis 子 fiber（`ctx.plugin({ name, inject, apply }, config)`）；关闭开关时 `fiber.dispose()` 释放该组件通过自己的 `ctx` 注册的一切（路由、钩子、工具、命令、提示段、技能、定时器），重新开启时挂载新的子 fiber；`ctx` 没有 `ctx.plugin` 的最小上下文退回内联调用 `component.apply(ctx, config)`。子 fiber 会复制父 fiber 的 `entry`（`fiber.entry`），保证 Prompt Rewriter 读 `ctx.fiber.entry` 的代码在子 fiber 里照常工作。
 
 因此：
 
@@ -67,7 +67,7 @@
 
 > 行尾规则：仓库 `.gitattributes` 为 `* text=auto eol=lf`，所以五份组件源码在不同平台检出的行尾可能不同。`scripts/build-merged.mjs` 读取五者后先 `\r\n → \n` 再提取与拼接，保证 Windows / Linux / macOS 与全新 clone 构建出的 `merged/client.js` 字节一致。**不要**在组件里依赖 CRLF 或 LF 的具体行尾。
 
-然后输出 `merged/client.js`：
+然后输出 `merged/client.js`（下面是开关层的示意，完整实现见 `scripts/build-merged.mjs`）：
 
 ```js
 window.__ModuleLoader__.load({
@@ -78,13 +78,25 @@ window.__ModuleLoader__.load({
     const __claudeStyle = (() => { /* Claude Style 工厂体 */ })();
     const __a2ui = (() => { /* A2UI 工厂体 */ return module.exports; })();
     const __continuity = (() => { /* Continuity Unified 工厂体 */ })();
+    // 组件开关层：五个 volatile 开关 + 合并级「组件开关」面板
+    const __SWITCH_NS = 'dsh-prompt-rewriter.components'
+    const __COMPONENTS = [
+      ['prompt-rewriter', 'enablePromptRewriter', __rewriter],
+      ['ask-guide', 'enableAskGuide', __askGuide],
+      ['claude-style', 'enableClaudeStyle', __claudeStyle],
+      ['a2ui', 'enableA2ui', __a2ui],
+      ['continuity', 'enableContinuity', __continuity],
+    ]
     return {
       name: 'dsh-prompt-rewriter',
       inject: [...new Set([...五者的 inject])],
       apply(ctx, config) {
-        for (const [name, component] of [/* 五个组件 */]) {
-          try { component.apply(ctx, config); } catch (error) { /* 记录并继续 */ }
-        }
+        // 每个启用的组件跑在自己的 Cordis 子 fiber 里（ctx.plugin），
+        // 关闭开关 -> fiber.dispose() 释放它注册的槽位/样式/监听；
+        // 重新开启 -> 挂载新的子 fiber；卸载异步完成前不重复挂载。
+        // 开关面板注册到 plugins.bundle.settings（list），不受开关控制。
+        sync()
+        for (const [, key] of __COMPONENTS) config[key].subscribe(sync)
       },
     };
   },
@@ -121,12 +133,35 @@ window.__ModuleLoader__.load({
 
 - **路由与状态**：Host 固定注册 exact 路由 `/dsh-codex-continuity/api`（客户端常量 `API` 与 Host `API_PATH` 都写死这个路径，不能改），状态文件 `~/.dsh/dsh-codex-continuity/state.json` 与 localStorage 键 `dsh-codex-continuity.theme` 保持原样，用户已有的持续模式与配色设置才不会丢。
 - **`package.json` 位置**：Host 用 `new URL('../package.json', import.meta.url)` 读构建版本，所以 `merged/components/continuity/package.json` 必须与 `lib/index.js` 同级随包发出（gate 的 `runtimeAssets` 会检查）。
-- **无 Config**：Continuity 的 Host 不导出 `Config`，`merged/index.js` 不把它加入 `fieldSources`（Config 仍 115 字段），`apply(ctx)` 不接收合并配置。
+- **无 Config**：Continuity 的 Host 不导出 `Config`，`merged/index.js` 不把它加入 `fieldSources`（Config 仍为 120 字段：115 个组件字段 + 5 个组件开关），`apply(ctx)` 不接收合并配置。
 - **客户端服务**：工厂返回 `inject: ['slots', 'locale', 'sessions', 'modelDirectories', 'remote', 'remote.session']`；合并工厂的 `inject` 取并集后必须包含 `modelDirectories`。`ctx.modelDirectories.directoryFor(sessionId)` 与 `ctx.sessions.subagentAddress(sessionId)` 在槽位 `inject` 回调里调用。
 - **槽位**：只注册一个 `conversation.input.model`（`locale: 'modelGlance'`、`priority: -1`、无 `id`），与 Claude Style 的自定义模型菜单兼容（Claude Style 只贡献 `conversation.input.model.options` 的条目，统一视图里由 Continuity 的 CSS 隐藏，通过「DSH 原生选项」进入）。
 - **locale**：命名空间 `modelGlance`；构建脚本把 `ctx.locale.register(Glance.NS, …)` 包 `try/catch`，独立 Continuity / ModelGlance 仍启用时复用已有命名空间。
 - **样式**：客户端在 `ctx.effect` 里创建 `<style id="dcc-style">` 并 `document.head.append`，卸载时移除；`merged/tests/test-merge.mjs` 的沙箱 `document.head` 需要支持 `append`（已提供）。
 - **Host 测试桩**：`merged/tests/test-host.mjs` 的 `ctx` 需要 `webServer.register`（已有）、`on`（已有）、`get`（已有，回退到 `ctx[key]`），并断言 `/dsh-codex-continuity/api` 路由与 `session/event`、`goal/changed`、`agent/created`、`agent/error` 钩子。
+
+### 2.6 组件开关（component switches）
+
+2.4.0-local.1 起，五个组件各自可以单独关闭，而不必卸载整个合并包：
+
+| 开关字段（volatile，默认 `true`） | 组件 | 关闭后释放的内容 |
+|---|---|---|
+| `enablePromptRewriter` | Prompt Rewriter | `/api/prompt-enhance*` 路由、输入框右侧增强按钮、设置页分区 |
+| `enableAskGuide` | Ask Guide | `/dsh-help-me-to-ask/*` 路由、`agent/created` / `agent/disposed` 钩子、输入框左侧圆点与澄清卡、设置页分区 |
+| `enableClaudeStyle` | Claude Code Style | `/dsh-claude-style/*` 路由、主题属性与样式表、分块、输入框增强与统计栏 |
+| `enableA2ui` | A2UI | `a2ui_render` / `a2ui_ask` 工具、系统提示段、技能、`/a2ui*` 命令、输入框星爆开关与 `plugins.bundle.config` 设置面板 |
+| `enableContinuity` | Continuity Unified | `/dsh-codex-continuity/api` 路由、四个钩子与 10 秒定时器、`conversation.input.model` 槽位、模型菜单与持续模式 UI |
+
+**工作原理**
+
+- 开关字段定义在 `merged/index.js` 的 `switchDict`（`z.boolean().default(true).volatile()`），放在 `fieldSources` 第一位；字段名不得与任何组件字段重名（重名会在导入时抛错）。
+- Host：`merged/index.js` 的 `apply()` 维护 `mounted`（label → 子 fiber）与 `pending`（正在释放的 label）；`sync()` 对每个组件读 `switchOn(config, key)`（只有显式 `false` 才关闭，`.get()` 读取 volatile 引用），需要时 `ctx.plugin()` 挂载或 `fiber.dispose()` 卸载。`ctx.on('loader/volatile-update', () => sync())` 让开关在 profile 配置/设置页写入后立即生效，不用重启 DSH。
+- Client：`scripts/build-merged.mjs` 生成的开关层结构相同，只是开关值来自 `SyncedConfig` 的 `SyncedConfigRef`（`ref.subscribe(sync)`，`ref.get()` 读值）；每个组件同样跑在 `ctx.plugin()` 子 fiber 里。没有 `ctx.plugin` 的沙箱/最小上下文退回内联 `component.apply(ctx, config)`（测试依赖这条路径）。
+- **异步卸载**：Cordis 的 `fiber.dispose()` 是异步的（disposer 在微任务里执行）。`unmount()` 把释放 Promise 记进 `pending`，`sync()` 跳过仍在 `pending` 的组件，等释放完成后再回调 `sync()` 重新挂载——这样快速「关→开」不会把同一组件的路由/槽位注册两次。改开关逻辑时**不要**去掉 `pending` 等待。
+- **面板槽位**：开关面板注册到 `plugins.bundle.settings`（**list** 槽位，`id: 'dsh-prompt-rewriter.switches'`、`order: 10`、`locale: 'dsh-prompt-rewriter.components'`），渲染在 A2UI 的 `plugins.bundle.config` 设置面板之后、「包含的组件」列表之前。面板组件 `__ComponentsPanel` 只在 `props.subject.kind === 'bundle' && props.subject.pkg.name === 'dsh-prompt-rewriter'` 时渲染 `__ComponentsCard`，其它 bundle 的详情页返回 `null`。
+- **为什么不用 `plugins.bundle.config`**：该槽位是 **keyed**，同一个 key 只渲染优先级最低（`priority` 升序）的那一个条目，同 key 同优先级注册还会在加载时抛错；A2UI 已经占用了 `dsh-prompt-rewriter` 这个 key 来显示它的输入框开关设置。把组件开关注册到同一个 key 会要么顶掉 A2UI 的设置，要么自己根本不显示。所以组件开关走 list 槽位 `plugins.bundle.settings`。
+- **面板交互**：面板通过 `ctx.configForms.get('dsh-prompt-rewriter')` 拿到该行的配置 scope，读 `getSnapshot()`（`value ?? base` 里的五个布尔值，`writable` 决定是否可点），写用 `scope.mutate([{ op: 'set', path: [key], value: next }])`——与 Ask Guide 圆点开关走的是同一条配置写入路径，写入后 Host 提交 volatile 更新、客户端同步 `SyncedConfigRef`，两边自动 `sync()`。
+- **测试**：`merged/tests/test-host.mjs` 断言 120 字段、默认全开、静态关闭不注册任何东西、动态开关挂载/释放路由与工具、快速关→开只留一个 live fiber；`merged/tests/test-merge.mjs` 的开关块用带 `plugin()` 桩的上下文断言客户端子 fiber 挂载/释放、面板注册到 `plugins.bundle.settings`（且不碰 `plugins.bundle.config`）以及面板对其它 bundle 返回 `null`。`merged/scripts/gate.mjs` 检查开关字段、子 fiber 门控、`pending` 等待、面板槽位与 bundle 过滤标记。
 
 ---
 
@@ -140,6 +175,7 @@ window.__ModuleLoader__.load({
 6. **不要在根目录 Prompt Rewriter 组件里引入上游的更新日志 / 点 Star / 提 issue 入口**：`docs/UPSTREAM-SYNC-GATES.md` 的 H1/H2 与 `merged/scripts/gate.mjs` 都会检查 `settings.changelog|star|feedback`，命中即失败。
 7. **不要用 `npm publish` 发布合并包**：包名与上游同名，只在仓库与本地 tgz 分发。
 8. **不要改包内 CRLF/LF 约定**：`.gitattributes` 已统一为 LF；Ask Guide 的 client 源文件保留 CRLF，构建脚本按原样处理。
+9. **不要动组件开关的槽位与字段名**：开关面板必须留在 list 槽位 `plugins.bundle.settings`（`id: 'dsh-prompt-rewriter.switches'`），**不要**再向 keyed 槽位 `plugins.bundle.config` 注册 `dsh-prompt-rewriter` 键（那是 A2UI 的输入框开关设置，同 key 只能渲染一个条目）；五个开关字段名（`enablePromptRewriter` 等）是对外配置契约，改名要写 profile 迁移步骤并升 major；不要去掉卸载时的 `pending` 等待。
 
 ---
 
@@ -228,7 +264,7 @@ A2UI 的源码在独立仓库 `langkeshuo-ai/dsh-genui-a2ui`（fork 自 `Geekhyt
 3. 运行 `node scripts/build-merged.mjs`。构建脚本会断言：
    - `lib/client.js` 以 `factory: (require) => {` 开头、`\nreturn module.exports; } });` 结尾，且工厂体内含 `` key:`dsh-genui-a2ui` ``；若上游改了打包格式，会报 `a2ui lib/client.js: factory marker not found` / `unexpected tail` / `plugins.bundle.config key marker missing`，此时更新 `scripts/build-merged.mjs` 的 `a2uiRawBody`、`a2uiKeyMarker` 与测试断言；
    - 4 个分块文件存在、文件头含 `id: "dsh-genui-a2ui"`、与 Claude Style 分块不重名；若上游新增/改名分块，更新 `a2uiChunks` 列表（`merged/scripts/gate.mjs` 与 `merged/tests/test-merge.mjs` 的必需分块断言同步）。
-4. 如果新版本 A2UI 的 `Config` 字段有变化，同步 `merged/index.js` 的 `a2uiConfigDict` 与 `merged/tests/test-host.mjs` 的字段数（当前 115）与断言。
+4. 如果新版本 A2UI 的 `Config` 字段有变化，同步 `merged/index.js` 的 `a2uiConfigDict` 与 `merged/tests/test-host.mjs` 的字段数（当前 120：115 个组件字段 + 5 个组件开关）与断言。
 5. 如果新增了运行期资源或依赖文件，更新 `merged/package.json` 的 `files`、`merged/scripts/gate.mjs` 的 `mustMatchDisk` / `runtimeAssets` 与 `merged/tests/test-merge.mjs` 的随包文件断言。
 6. 检查 `components/a2ui/package.json` 的 `dsh.client.inject` 是否新增了服务：若有，把对应 `@deepseek-ai/dsh-client-*` 包名补进 `merged/package.json` 的 `dsh.client.inject`。
 7. 运行 `node scripts/build-merged.mjs && npm run check:merged && npm run test:merged && npm run pack:merged && npm run gate:merged`；更新 `merged/VERSIONING.md` 与 `merged/CHANGELOG.md`。
@@ -244,7 +280,7 @@ Continuity Unified 的源码在 `dsh-maintenance/vendor/dsh-codex-continuity-uni
 3. 运行 `node scripts/build-merged.mjs`。构建脚本会断言：
    - `lib/client.js` 以 `factory(require) {` 开头、`\n  },\n})\n` 结尾，且工厂体内含 `:not([data-plugin="dsh-codex-continuity"])` 与 `ctx.effect(() => ctx.locale.register(Glance.NS, { zh: Glance.zh, en: Glance.en }), 'continuity-model: dictionaries')`；若上游改了写法，会报 `continuity lib/client.js: factory marker not found` / `unexpected tail` / `model options selector marker missing` / `locale register marker missing`，此时更新 `scripts/build-merged.mjs` 的 `continuityBody` 提取与两处改写；
    - 工厂返回 `inject` 必须仍包含 `modelDirectories`、`remote`、`remote.session`（`merged/tests/test-merge.mjs` 断言 `modelDirectories`）。
-4. 若新版 Continuity 新增了 `Config` 字段：把它的 `Config.dict` 加入 `merged/index.js` 的 `fieldSources`（或像 A2UI 一样手工镜像），并同步 `merged/tests/test-host.mjs` 的字段数（当前 115）；若它开始注册 HTTP 路由、工具或槽位，同步 `merged/tests/test-host.mjs` / `merged/tests/test-merge.mjs` 的断言。
+4. 若新版 Continuity 新增了 `Config` 字段：把它的 `Config.dict` 加入 `merged/index.js` 的 `fieldSources`（或像 A2UI 一样手工镜像），并同步 `merged/tests/test-host.mjs` 的字段数（当前 120）；若它开始注册 HTTP 路由、工具或槽位，同步 `merged/tests/test-host.mjs` / `merged/tests/test-merge.mjs` 的断言。
 5. 若新增了运行期资源或依赖文件，更新 `merged/package.json` 的 `files`、`merged/scripts/gate.mjs` 的 `mustMatchDisk` / `runtimeAssets` 与 `merged/tests/test-merge.mjs` 的随包文件断言；若 `package.json` 的 `dsh.client.inject` 新增服务包，补进 `merged/package.json` 的 `dsh.client.inject`。
 6. 运行 `node scripts/build-merged.mjs && npm run check:merged && npm run test:merged && npm run pack:merged && npm run gate:merged`；更新 `merged/VERSIONING.md` 与 `merged/CHANGELOG.md`。
 
@@ -282,7 +318,7 @@ npm run gate:merged                    # 产物门禁
 npm run check && npm test && npm run pack && npm run gate
 ```
 
-门禁覆盖：tarball 存在且关键文件哈希与磁盘一致、`files[]` 全部发出且无多余文件、无 `node_modules`/`dist`、相对导入全部可解析且随包发出、Claude Style 运行期资源与许可文件齐全（含 A2UI、Continuity 组件文件与许可）、唯一 Loader 行、唯一模块注册、13 个分块（Claude Style 9 + A2UI 4）齐全且 id 正确、A2UI 设置面板绑定合并行 id、Continuity 路由/标记与 locale 容错标记存在、无本地禁用入口（`settings.changelog|star|feedback`）、CHANGELOG 版本、维护文档存在、`build-merged --check` 可复现。
+门禁覆盖：tarball 存在且关键文件哈希与磁盘一致、`files[]` 全部发出且无多余文件、无 `node_modules`/`dist`、相对导入全部可解析且随包发出、Claude Style 运行期资源与许可文件齐全（含 A2UI、Continuity 组件文件与许可）、唯一 Loader 行、唯一模块注册、13 个分块（Claude Style 9 + A2UI 4）齐全且 id 正确、A2UI 设置面板绑定合并行 id、Continuity 路由/标记与 locale 容错标记存在、组件开关（5 个 volatile 字段、子 fiber 门控、`pending` 等待、开关面板注册在 `plugins.bundle.settings` 且不占用 `plugins.bundle.config`、bundle 过滤标记）存在、无本地禁用入口（`settings.changelog|star|feedback`）、CHANGELOG 版本、维护文档存在、`build-merged --check` 可复现。
 
 > 关于根组件门禁：`npm run gate:local` 的 profile 检查接受两种固定方式——指向根组件 `dist/dsh-prompt-rewriter-<根版本>.tgz`，或指向合并包 `dist/dsh-prompt-rewriter-<合并包版本>.tgz`（也接受内容哈希相同的归档副本，例如 `dsh-maintenance/artifacts/...` 下的 tgz）。本机安装的是合并包时，它按后一种放行；`gate:merged` 才是合并包的完整产物门禁。
 
@@ -347,7 +383,7 @@ dsh plugin --profile desktop add <tgz>
 | 客户端整体不生效（主题、提示词增强、A2UI 入口全都没有），控制台报 `locale namespace "dsh-help-me-to-ask" already has locale "en"` | 独立 Ask Guide（通常是 `ds-bot` bundle 插入的行）仍处于启用状态 | 在 profile 的 `cordis.patch.yml` 追加 `- id: dsh-help-me-to-ask` + `disabled: true`，把 Ask Guide 配置移到 `dsh-prompt-rewriter` 行；升级到 2.2.0-local.3+ 后即使未禁用也不会拖垮其他组件 |
 | 主题不出现、控制台 404 `client.ban.js` 等 | 分块不在 `client.js` 同级、文件名不符、chunk 注册 id 没改 | 重新 `node scripts/build-merged.mjs`；检查 `merged/client.*.js` 文件头是 `id: "dsh-prompt-rewriter"`；gate 会检查 |
 | Claude Style 报 `lib/prices.json unreadable` / 资源 404 | `components/claude-style/package.json` 没随包发出或丢了 `dsh` 字段，`packageRoot()` 找错根 | 检查 `merged/components/claude-style/package.json` 与 `files` 白名单 |
-| 设置页某字段不显示或保存失败 | Config 没合并到（组件新增字段/重名）、profile config 放错行（还在 `ui-skin-claude-style`） | 看 `merged/index.js` 合并后的 115 字段、把 config 挪到 `dsh-prompt-rewriter` 行；重名需在组件层处理 |
+| 设置页某字段不显示或保存失败 | Config 没合并到（组件新增字段/重名）、profile config 放错行（还在 `ui-skin-claude-style`） | 看 `merged/index.js` 合并后的 120 字段、把 config 挪到 `dsh-prompt-rewriter` 行；重名需在组件层处理 |
 | 插件管理页看不到 A2UI 设置区 | A2UI 的 `plugins.bundle.config` 槽位 key 没改写成 `dsh-prompt-rewriter` | 重新 `node scripts/build-merged.mjs`；检查 `merged/client.js` 含 `` key:`dsh-prompt-rewriter` `` 且不含 `` key:`dsh-genui-a2ui` `` |
 | A2UI 卡片/架构图不显示、控制台 404 `client.runtime.js` 等 | A2UI 分块没复制到 `merged/` 根目录或注册 id 仍是 `dsh-genui-a2ui` | 重新构建；gate 会检查 13 个分块齐全且 id 正确 |
 | A2UI 开关状态重启后丢失 | `stateFile` 被设为 `null` 或 `~/.dsh/dsh-genui-a2ui-state.json` 被删/不可写 | 检查 profile 里 `stateFile` 配置与 `~/.dsh/` 写权限 |
@@ -361,6 +397,10 @@ dsh plugin --profile desktop add <tgz>
 | 模型菜单里同时出现 Continuity 滑轨与 Claude Style 的 options 条目 | Continuity 的 CSS 选择器没有去掉 `:not([data-plugin="dsh-codex-continuity"])` | 重新 `node scripts/build-merged.mjs`；检查 `merged/client.js` 含 `[data-slot="conversation.input.model.options"] > [data-slot-item]{` 且不含 `data-plugin="dsh-codex-continuity"` |
 | Continuity 状态丢失或 `/dsh-codex-continuity/api` 404 | 状态文件 `~/.dsh/dsh-codex-continuity/state.json` 不可写，或 `components/continuity/package.json` 没随包发出导致 Host 读版本失败 | 检查 `merged/components/continuity/package.json` 与 `~/.dsh/` 写权限；gate 的 `runtimeAssets` 会检查 |
 | 启动报 `locale namespace "modelGlance" already has locale "en"` | 独立 Continuity / ModelGlance 仍启用 | 禁用独立行；2.3.0-local.1 起合并包内的 Continuity 已对重复命名空间容错 |
+| 插件详情页看不到「组件开关」面板 | 面板注册失败（槽位被同名 key 顶掉/抛错）、客户端仍在跑旧版、或打开的不是 `dsh-prompt-rewriter` 的 bundle 详情页 | 确认已装 2.4.0-local.1+ 并完整重启 DSH；检查 `merged/client.js` 含 `name: 'plugins.bundle.settings'` 与 `id: 'dsh-prompt-rewriter.switches'`，且不含 `name: 'plugins.bundle.config', key: __SWITCH_ROW_ID`；面板只在本 bundle 的详情页渲染，其它插件页不显示是正常的 |
+| 关闭某个组件后界面/路由还在（或反过来） | 开关没有走 volatile 同步（字段被写成普通字段）、Host 未重启到含开关层的版本、或客户端没收到同步值 | 确认 `merged/index.js` 的五个开关都带 `.volatile()`；完整重启 DSH；看控制台有没有 `component switch sync failed`；直接查 profile 的 `cordis.patch.yml` 里 `dsh-prompt-rewriter` 行是否写入了对应布尔值 |
+| 快速连点开关后报路由重复注册 / 槽位重复注册 | 卸载是异步的，上一版 fiber 还没释放完就重新挂载 | 2.4.0-local.1 起 `unmount()` 会把释放 Promise 记进 `pending`，`sync()` 等它完成后再挂载；不要删掉 `if (pending.has(label)) continue` 与完成回调里的 `sync()` |
+| 把某个组件关掉后想恢复，但找不到开关 | 开关面板本身被错误地一起关掉了 | 面板在 `apply()` 里无条件注册、不属于任何一个组件子 fiber，任何开关都不会隐藏它；检查是否误把面板注册放进了组件工厂里 |
 
 ---
 

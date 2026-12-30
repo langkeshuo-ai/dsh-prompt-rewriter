@@ -1,6 +1,6 @@
 # NOTICE — merged package
 
-`dsh-prompt-rewriter` (merged build, package version `2.3.0-local.1`) combines five
+`dsh-prompt-rewriter` (merged build, package version `2.4.0-local.1`) combines five
 separately maintained upstream works behind one Loader row. Nothing here
 relicenses the others: each component keeps its own licence and notices.
 

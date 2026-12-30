@@ -1,7 +1,7 @@
 {
 	"name": "dsh-prompt-rewriter",
-	"version": "2.3.0-local.1",
-	"description": "All-in-one DeepSeek Harness plugin: Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified in one package and one Loader row.",
+	"version": "2.4.0-local.1",
+	"description": "All-in-one DeepSeek Harness plugin: Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified in one package and one Loader row, with per-component on/off switches.",
 	"type": "module",
 	"icon": "icon.svg",
 	"exports": {

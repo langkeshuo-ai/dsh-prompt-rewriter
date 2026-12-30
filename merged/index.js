@@ -18,6 +18,25 @@
  * passed straight to `a2ui.apply`. Duplicate field names fail the import
  * loudly instead of silently shadowing one component's setting.
  *
+ * Component switches
+ * ------------------
+ * Five top-level volatile booleans (`enablePromptRewriter`, `enableAskGuide`,
+ * `enableClaudeStyle`, `enableA2ui`, `enableContinuity`, default `true`) let the
+ * user turn ONE bundled component off without uninstalling the package. They
+ * are volatile so the browser half receives them and both halves can react
+ * without a DSH restart:
+ *
+ *   - Host: `loader/volatile-update` fires on this entry's fiber; the switch
+ *     layer disposes or mounts the component's own child fiber.
+ *   - Client: each switch is a `SyncedConfigRef`; the merged client subscribes
+ *     and mounts/disposes the matching child fiber there.
+ *
+ * Each enabled component runs in its own Cordis child fiber (`ctx.plugin`), so
+ * disposing it removes every route, hook, tool, slot and listener it registered
+ * through its own `ctx` — the same cleanup a Loader row disable performs. A
+ * component whose apply() throws only fails its own fiber; the others keep
+ * running.
+ *
  * Keep this file free of component-specific logic: update the components and
  * run `node scripts/build-merged.mjs`.
  */
@@ -53,7 +72,38 @@ const a2uiConfigDict = {
 		.description('A2UI: optional JSON file path to persist /a2ui on|off across Host restarts (null disables)'),
 }
 
+// One volatile switch per bundled component. Names never collide with a
+// component field (checked below like every other source).
+const switchDict = {
+	enablePromptRewriter: z
+		.boolean()
+		.default(true)
+		.volatile()
+		.description('Component switch — Prompt Rewriter: composer enhance button and /api/prompt-enhance'),
+	enableAskGuide: z
+		.boolean()
+		.default(true)
+		.volatile()
+		.description('Component switch — Ask Guide: pre-answer clarification cards, hooks and settings page'),
+	enableClaudeStyle: z
+		.boolean()
+		.default(true)
+		.volatile()
+		.description('Component switch — Claude Code Style: Claude skin, composer extras, usage and cost widgets'),
+	enableA2ui: z
+		.boolean()
+		.default(true)
+		.volatile()
+		.description('Component switch — A2UI: generative UI tools, /a2ui commands and composer controls'),
+	enableContinuity: z
+		.boolean()
+		.default(true)
+		.volatile()
+		.description('Component switch — Continuity Unified: unified model picker and persistent mode'),
+}
+
 const fieldSources = [
+	['switches', switchDict],
 	['claude-style', claudeStyleConfig?.dict],
 	['ask-guide', askGuide.Config?.dict],
 	['prompt-rewriter', rewriter.Config?.dict],
@@ -75,10 +125,140 @@ for (const [label, source] of fieldSources) {
 
 export const Config = z.object(dict)
 
+/**
+ * Read one component switch from the activation config. Volatile fields arrive
+ * as references (`{ get() }`); plain booleans are accepted too (tests, older
+ * hosts). Anything other than an explicit `false` counts as enabled so a
+ * missing value never disables a component silently.
+ *
+ * @param config - activation config (merged Config instance).
+ * @param key - switch field name.
+ * @returns whether the component should run.
+ */
+function switchOn(config, key) {
+	try {
+		const value = config?.[key]
+		const current = value !== null && typeof value === 'object' && typeof value.get === 'function' ? value.get() : value
+		return current !== false
+	} catch {
+		return true
+	}
+}
+
+/** The five bundled components and the switch that gates each one. */
+function components() {
+	return [
+		['prompt-rewriter', 'enablePromptRewriter', rewriter],
+		['ask-guide', 'enableAskGuide', askGuide],
+		['claude-style', 'enableClaudeStyle', claudeStyle],
+		['a2ui', 'enableA2ui', a2ui],
+		['continuity', 'enableContinuity', continuity],
+	]
+}
+
 export function apply(ctx, config) {
-	rewriter.apply(ctx, config)
-	askGuide.apply(ctx, config)
-	claudeStyle.apply(ctx, config)
-	a2ui.apply(ctx, config)
-	continuity.apply(ctx)
+	const mounted = new Map()
+	const parentEntry = ctx?.fiber?.entry
+
+	const mount = (label, component) => {
+		try {
+			if (typeof ctx.plugin === 'function') {
+				const fiber = ctx.plugin(
+					{
+						name: `${name}:${label}`,
+						inject: component.inject ?? [],
+						apply: (childCtx, childConfig) => component.apply(childCtx, childConfig),
+					},
+					config,
+				)
+				// The client runtime may not attach the owning Loader entry to
+				// child fibers the way the Host loader does; copy it so component
+				// code reading `ctx.fiber.entry` keeps working.
+				try {
+					if (!fiber.entry && parentEntry) fiber.entry = parentEntry
+				} catch {}
+				mounted.set(label, { fiber })
+				Promise.resolve(fiber).catch((error) => {
+					try {
+						console.error('[dsh-prompt-rewriter] ' + label + ' failed to apply:', error)
+					} catch {}
+				})
+				return
+			}
+		} catch (error) {
+			try {
+				console.error('[dsh-prompt-rewriter] ' + label + ' failed to mount:', error)
+			} catch {}
+			return
+		}
+		// No plugin registry on this context (minimal test doubles): run directly.
+		try {
+			component.apply(ctx, config)
+			mounted.set(label, { direct: true })
+		} catch (error) {
+			try {
+				console.error('[dsh-prompt-rewriter] ' + label + ' failed to apply:', error)
+			} catch {}
+		}
+	}
+
+	const pending = new Map()
+
+	const unmount = (label) => {
+		const entry = mounted.get(label)
+		if (entry === undefined) return
+		mounted.delete(label)
+		if (entry.fiber === undefined) return
+		try {
+			const done = Promise.resolve(entry.fiber.dispose())
+				.catch(() => {})
+				.then(() => {
+					if (pending.get(label) === done) pending.delete(label)
+					try {
+						sync()
+					} catch {}
+				})
+			pending.set(label, done)
+		} catch {}
+	}
+
+	const sync = () => {
+		for (const [label, key, component] of components()) {
+			// A disposed fiber tears down asynchronously; wait for it before
+			// mounting the same component again so its routes, hooks, tools and
+			// commands are never registered twice.
+			if (pending.has(label)) continue
+			const want = switchOn(config, key)
+			const has = mounted.has(label)
+			if (want && !has) mount(label, component)
+			else if (!want && has) unmount(label)
+		}
+	}
+
+	sync()
+
+	// Volatile-only config changes keep this activation alive; the Loader emits
+	// this event on the owning fiber's context with the changed paths.
+	try {
+		ctx.on('loader/volatile-update', () => {
+			try {
+				sync()
+			} catch (error) {
+				try {
+					console.error('[dsh-prompt-rewriter] component switch sync failed:', error)
+				} catch {}
+			}
+		})
+	} catch {}
+
+	// Unmounting the parent disposes child fibers through Cordis; this effect
+	// only makes the teardown explicit for contexts that do not cascade.
+	try {
+		ctx.effect(
+			() => () => {
+				for (const label of [...mounted.keys()]) unmount(label)
+			},
+			'dsh-prompt-rewriter: component switches',
+		)
+	} catch {}
 }
