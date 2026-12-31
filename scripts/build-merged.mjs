@@ -723,6 +723,13 @@ copyFile(path.join(gebRoot, 'index.js'), 'components/geb-preset/index.js')
 copyFile(path.join(gebRoot, 'preset.js'), 'components/geb-preset/preset.js')
 copyFile(path.join(gebRoot, 'README.md'), 'components/geb-preset/README.md')
 copyTree(path.join(gebRoot, 'skills'), 'components/geb-preset/skills', (rel) => rel.endsWith('.md'))
+// Skills are Markdown: normalise CRLF to LF so the shipped copy is byte-identical
+// regardless of how the working tree was checked out.
+for (const rel of [...fileOutputs.keys()]) {
+  if (rel.startsWith('components/geb-preset/skills/')) {
+    fileOutputs.set(rel, Buffer.from(fileOutputs.get(rel).toString('utf8').replace(/\r\n/gu, '\n')))
+  }
+}
 
 // ---------------------------------------------------------------------------
 // 5. Write (or verify) the generated files.
