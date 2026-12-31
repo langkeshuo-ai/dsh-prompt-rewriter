@@ -2,7 +2,7 @@
 
 English | [中文](README.md)
 
-> **The all-in-one merged package (Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified) lives in [`merged/`](merged/README.md)**: one package and one `dsh-prompt-rewriter` Loader row provide prompt enhancement, Ask Guide, the Claude Code Style theme, the A2UI generative UI and the unified model selector / persistent mode together, and each of the five components has its own on/off switch on the plugin page. Build, packaging, installation and update rules are in [`merged/docs/MAINTENANCE.md`](merged/docs/MAINTENANCE.md). The repository root remains the Prompt Rewriter component source for upstream syncing and component tests.
+> **The all-in-one merged package (Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified + Fold Fix + GEB Preset) lives in [`merged/`](merged/README.md)**: one package and one `dsh-prompt-rewriter` Loader row provide prompt enhancement, Ask Guide, the Claude Code Style theme, the A2UI generative UI, the unified model selector / persistent mode, readable folded messages and the GEB agent preset with its skills together, and each of the seven components has its own on/off switch on the plugin page. Build, packaging, installation and update rules are in [`merged/docs/MAINTENANCE.md`](merged/docs/MAINTENANCE.md). The repository root remains the Prompt Rewriter component source for upstream syncing and component tests.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 

@@ -1,4 +1,4 @@
-// Host smoke test: the merged entry exposes all five feature sets, composes
+// Host smoke test: the merged entry exposes all seven feature sets, composes
 // their Config schemas, registers every host route/hook exactly once, and lets
 // each component be switched off independently.
 // Run: node tests/test-host.mjs
@@ -17,13 +17,13 @@ const plugin = await import('../index.js')
 assert.equal(plugin.name, 'dsh-prompt-rewriter')
 assert.deepEqual(plugin.inject, ['connection', 'webServer', 'agents', 'goals', 'sessionProjections'])
 
-const SWITCHES = ['enablePromptRewriter', 'enableAskGuide', 'enableClaudeStyle', 'enableA2ui', 'enableContinuity']
+const SWITCHES = ['enablePromptRewriter', 'enableAskGuide', 'enableClaudeStyle', 'enableA2ui', 'enableContinuity', 'enableFoldFix', 'enableGebPreset']
 
 const keys = Object.keys(plugin.Config.dict || {})
 assert.equal(
   keys.length,
-  120,
-  'Config must merge claude-style (91) + ask-guide (10) + prompt-rewriter (12) + a2ui (2) + 5 component switches',
+  122,
+  'Config must merge claude-style (91) + ask-guide (10) + prompt-rewriter (12) + a2ui (2) + 7 component switches',
 )
 for (const key of [
   // Prompt Rewriter
@@ -57,7 +57,7 @@ for (const key of SWITCHES) {
 
 const overridden = plugin.Config({
   enabled: false, brand: 'deepseek', ruleSet: 'intent-first', referenceImages: true, referenceContext: true,
-  defaultEnabled: true, stateFile: null, enableA2ui: false, enableContinuity: false,
+  defaultEnabled: true, stateFile: null, enableA2ui: false, enableContinuity: false, enableFoldFix: false, enableGebPreset: false,
 })
 const overriddenOf = (key) => (typeof overridden[key]?.get === 'function' ? overridden[key].get() : overridden[key])
 assert.equal(overriddenOf('enabled'), false)
@@ -69,6 +69,8 @@ assert.equal(overriddenOf('defaultEnabled'), true)
 assert.equal(overriddenOf('stateFile'), null)
 assert.equal(overriddenOf('enableA2ui'), false)
 assert.equal(overriddenOf('enableContinuity'), false)
+assert.equal(overriddenOf('enableFoldFix'), false)
+assert.equal(overriddenOf('enableGebPreset'), false)
 assert.equal(overriddenOf('enableAskGuide'), true)
 
 // claude-style resolves its shipped JSON/fonts relative to its own package root.
@@ -89,12 +91,19 @@ function makeHarness(config) {
   const state = {
     routes: [], hooks: [], tools: [], promptSections: [], skills: [], commands: [],
     fibers: [], volatileListeners: [], disposeEffects: [],
+    presets: [], unregisteredPresets: [],
   }
   const ctx = {
     fiber: { entry: { options: { id: 'dsh-prompt-rewriter', config: {} } } },
     connection: { fetch: { register: (route) => { state.routes.push(`conn:${route.path}`); return () => {} } } },
     webServer: { register: (route) => { state.routes.push(`web:${route.kind}:${route.path}`); return () => {} } },
     effect(fn) { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
+    agentPresets: {
+      register(definition) {
+        state.presets.push(definition)
+        return Promise.resolve(() => { state.unregisteredPresets.push(definition.id) })
+      },
+    },
     on(event, listener) {
       state.hooks.push(event)
       if (event === 'loader/volatile-update' && typeof listener === 'function') state.volatileListeners.push(listener)
@@ -131,6 +140,15 @@ function makeHarness(config) {
         promptSections: state.promptSections.length, skills: state.skills.length, commands: state.commands.length,
       }
       const childCtx = Object.create(ctx)
+      const disposers = []
+      // Effects registered by the child belong to its fiber; disposing the fiber
+      // runs them so component cleanup (e.g. unregistering the GEB preset) is
+      // exercised like Cordis does.
+      childCtx.effect = (fn) => {
+        const dispose = fn()
+        if (typeof dispose === 'function') disposers.push(dispose)
+        return typeof dispose === 'function' ? dispose : () => {}
+      }
       const fiber = {
         name: spec?.name,
         disposed: false,
@@ -141,6 +159,7 @@ function makeHarness(config) {
             [state.routes, marks.routes], [state.hooks, marks.hooks], [state.tools, marks.tools],
             [state.promptSections, marks.promptSections], [state.skills, marks.skills], [state.commands, marks.commands],
           ]) list.length = mark
+          for (const dispose of disposers.splice(0)) { try { dispose() } catch {} }
           return Promise.resolve()
         },
       }
@@ -165,9 +184,23 @@ function makeHarness(config) {
 
   assert.deepEqual(
     state.fibers.map((fiber) => fiber.name),
-    ['dsh-prompt-rewriter:prompt-rewriter', 'dsh-prompt-rewriter:ask-guide', 'dsh-prompt-rewriter:claude-style', 'dsh-prompt-rewriter:a2ui', 'dsh-prompt-rewriter:continuity'],
+    ['dsh-prompt-rewriter:prompt-rewriter', 'dsh-prompt-rewriter:ask-guide', 'dsh-prompt-rewriter:claude-style', 'dsh-prompt-rewriter:a2ui', 'dsh-prompt-rewriter:continuity', 'dsh-prompt-rewriter:fold-fix', 'dsh-prompt-rewriter:geb-preset'],
     'each component must run in its own child fiber',
   )
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(state.presets.length, 1, 'GEB preset must be registered exactly once')
+  const geb = state.presets[0]
+  assert.equal(geb.id, 'geb')
+  assert.equal(geb.name, 'GEB 分形法典')
+  assert.equal(geb.order, 6)
+  assert.equal(geb.plugins.length, 24, 'GEB preset keeps all 24 child rows')
+  const skillRow = geb.plugins.find((row) => row.id === 'skill-filesystem')
+  const skillsDir = skillRow?.config?.customSkillDirs?.[0]
+  assert.equal(skillsDir, path.join(root, 'components', 'geb-preset', 'skills'), 'GEB skills resolve inside the merged package')
+  assert.ok(fs.existsSync(path.join(skillsDir, 'geb-engineering', 'SKILL.md')), 'geb-engineering skill shipped')
+  assert.ok(fs.existsSync(path.join(skillsDir, 'windows-admin-broker', 'SKILL.md')), 'windows-admin-broker skill shipped')
+  assert.equal(geb.plugins.find((row) => row.id === 'tool-plugin-manager')?.disabled?.__jsExpr, "!ctx.get('profileContext')")
+  assert.equal(geb.plugins.find((row) => row.id === 'tool-bash')?.disabled?.__jsExpr, "process.platform === 'win32'")
 
   for (const route of [
     'conn:/api/prompt-enhance/settings',
@@ -207,7 +240,7 @@ function makeHarness(config) {
 // 2. Static switches: a disabled component registers nothing, the rest run.
 // ---------------------------------------------------------------------------
 {
-  const config = plugin.Config({ enableA2ui: false, enableContinuity: false })
+  const config = plugin.Config({ enableA2ui: false, enableContinuity: false, enableFoldFix: false, enableGebPreset: false })
   const { state, ctx } = makeHarness(config)
   plugin.apply(ctx, config)
 
@@ -216,6 +249,8 @@ function makeHarness(config) {
     ['dsh-prompt-rewriter:prompt-rewriter', 'dsh-prompt-rewriter:ask-guide', 'dsh-prompt-rewriter:claude-style'],
     'disabled components must not get a fiber',
   )
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(state.presets.length, 0, 'GEB preset must not be registered while enableGebPreset is off')
   assert.ok(state.routes.includes('web:exact:/dsh-codex-continuity/api') === false, 'Continuity route must be absent when switched off')
   assert.ok(!state.tools.includes('a2ui_render') && !state.tools.includes('a2ui_ask'), 'A2UI tools must be absent when switched off')
   assert.ok(!state.skills.includes('dsh-genui-a2ui'), 'A2UI skill provider must be absent when switched off')
@@ -232,7 +267,7 @@ function makeHarness(config) {
 // 3. Live switches: flipping a volatile switch mounts/disposes child fibers.
 // ---------------------------------------------------------------------------
 {
-  const values = { enablePromptRewriter: true, enableAskGuide: true, enableClaudeStyle: true, enableA2ui: true, enableContinuity: true }
+  const values = { enablePromptRewriter: true, enableAskGuide: true, enableClaudeStyle: true, enableA2ui: true, enableContinuity: true, enableFoldFix: true, enableGebPreset: true }
   const refs = Object.fromEntries(Object.entries(values).map(([key]) => [key, { get: () => values[key] }]))
   const config = { ...plugin.Config({}), ...refs }
   const { state, ctx } = makeHarness(config)
@@ -257,6 +292,12 @@ function makeHarness(config) {
   assert.ok(!state.tools.includes('a2ui_render') && !state.commands.includes('a2ui'), 'switching A2UI off removes its tools and commands')
   assert.ok(state.routes.includes('web:prefix:/dsh-claude-style'), 'Claude Style must stay mounted')
 
+  assert.equal(state.presets.length, 1, 'GEB preset registered at start')
+  values.enableGebPreset = false
+  await fire()
+  assert.deepEqual(state.unregisteredPresets, ['geb'], 'switching GEB preset off unregisters it')
+  assert.equal(state.fibers.find((fiber) => fiber.name === 'dsh-prompt-rewriter:geb-preset').disposed, true, 'GEB preset fiber disposed')
+
   values.enableContinuity = true
   await fire()
   assert.ok(state.routes.includes('web:exact:/dsh-codex-continuity/api'), 'switching Continuity back on mounts it again')
@@ -266,6 +307,12 @@ function makeHarness(config) {
   values.enableA2ui = true
   await fire()
   assert.ok(state.tools.includes('a2ui_render'), 'A2UI comes back on its own switch')
+
+  values.enableGebPreset = true
+  await fire()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(state.presets.length, 2, 'switching GEB preset back on registers it again')
+  assert.equal(state.fibers.filter((fiber) => fiber.name === 'dsh-prompt-rewriter:geb-preset' && !fiber.disposed).length, 1, 'exactly one live GEB preset fiber')
   assert.equal(new Set(state.routes).size, state.routes.length, 'no duplicate routes after live toggling')
 
   // Rapid off -> on while disposal is still pending must not double-mount.
@@ -305,5 +352,5 @@ function makeHarness(config) {
   assert.ok(state.tools.includes('a2ui_render'), 'inline fallback mounts the other components')
 }
 
-console.log('PASS merged host: Config has 120 fields from five components + 5 switches; routes, tools, prompts, commands and hooks register once; each component can be switched off/on live')
+console.log('PASS merged host: Config has 122 fields from seven components + 7 switches; routes, tools, prompts, commands, hooks and the GEB preset register once; each component can be switched off/on live')
 process.exit(0)

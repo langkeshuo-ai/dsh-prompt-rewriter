@@ -1,6 +1,6 @@
 {
 	"meta": {
 		"title": "Prompt Enhance · Claude Code Style",
-		"description": "All-in-one plugin: one-click prompt enhancement beside the composer, Ask Guide clarifications before execution, the Claude Code Desktop theme, the A2UI generative UI, and a unified model selector with persistent mode. Each of the five components can be switched off or on from the Components panel on the plugin page."
+		"description": "All-in-one plugin: one-click prompt enhancement beside the composer, Ask Guide clarifications before execution, the Claude Code Desktop theme, the A2UI generative UI, a unified model selector with persistent mode, readable folded messages, and the GEB agent preset with its skills. Each of the seven components can be switched off or on from the Components panel on the plugin page."
 	}
 }

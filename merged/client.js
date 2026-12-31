@@ -5,6 +5,8 @@
  *   - Claude Code Style (components/claude-style/lib/client.js)
  *   - A2UI (components/a2ui/lib/client.js)
  *   - Continuity Unified (components/continuity/lib/client.js)
+ *   - Fold Fix (components/fold-fix/lib/client.js)
+ *   - GEB preset (Host-only: a no-op client stub keeps its switch row visible)
  * plus the merged-level "Components" panel and per-component switch layer.
  * Rebuild with: node scripts/build-merged.mjs
  */
@@ -7722,15 +7724,114 @@ button > [data-dcc-badge]:not([data-dcc-badge="quiet"]),.dcc-picker .dcc-level:n
       inject: ['slots', 'locale', 'sessions', 'modelDirectories', 'remote', 'remote.session'], apply,
     }
 		})();
+		const __foldFix = (() => {
+
+    var module = { exports: {} };
+    var exports = module.exports;
+
+    var STYLE_ID = 'dsh-fold-fix';
+    var CSS = [
+      // The user bubble is near-black (#070707) with white ink. Anything inside it
+      // that paints its own dark colour becomes invisible, so pin the ink and make
+      // descendants inherit it.
+      '.bt-ububble{color:var(--bt-user-ink,#fcfcfc)!important}',
+      '.bt-ububble *{color:inherit!important}',
+      // Fold previews lose their text to the 40px fade mask, which reads as a solid
+      // bar on the dark bubble.
+      '[data-folded] .bt-fold-body{mask-image:none!important;-webkit-mask-image:none!important}'
+    ].join('');
+
+    // Colour stopgap that does not depend on class names: any descendant of a user
+    // bubble whose computed ink is too dark to read on the bubble is repainted with
+    // the bubble's own text colour.
+    function luminance(color) {
+      var m = /rgba?\(([^)]+)\)/.exec(color || '');
+      if (!m) return null;
+      var parts = m[1].split(',').map(function (v) { return parseFloat(v); });
+      if (parts.length < 3) return null;
+      if (parts.length > 3 && parts[3] === 0) return null;
+      return (0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]) / 255;
+    }
+
+    function repaint(root) {
+      if (!root || root.nodeType !== 1) return;
+      var bubbles = [];
+      if (root.classList && root.classList.contains('bt-ububble')) bubbles.push(root);
+      if (root.querySelectorAll) {
+        var found = root.querySelectorAll('.bt-ububble');
+        for (var b = 0; b < found.length; b += 1) bubbles.push(found[b]);
+      }
+      for (var i = 0; i < bubbles.length; i += 1) {
+        var bubble = bubbles[i];
+        var ink = getComputedStyle(bubble).color;
+        if (luminance(ink) === null || luminance(ink) < 0.6) ink = '#fcfcfc';
+        var nodes = bubble.querySelectorAll('*');
+        for (var n = 0; n < nodes.length; n += 1) {
+          var node = nodes[n];
+          if (node.getAttribute('data-fold-fix-ink') === ink) continue;
+          var value = luminance(getComputedStyle(node).color);
+          if (value === null || value >= 0.6) continue;
+          node.style.setProperty('color', ink, 'important');
+          node.setAttribute('data-fold-fix-ink', ink);
+        }
+      }
+    }
+
+    function start(ctx) {
+      try {
+        if (typeof document === 'undefined') return;
+        if (!document.getElementById(STYLE_ID)) {
+          var el = document.createElement('style');
+          el.id = STYLE_ID;
+          el.textContent = CSS;
+          document.head.appendChild(el);
+        }
+
+        repaint(document.body);
+
+        var pending = false;
+        var observer = new MutationObserver(function () {
+          if (pending) return;
+          pending = true;
+          requestAnimationFrame(function () {
+            pending = false;
+            repaint(document.body);
+          });
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+
+        if (ctx && typeof ctx.effect === 'function') {
+          ctx.effect(function () {
+            return function () {
+              observer.disconnect();
+              var node = document.getElementById(STYLE_ID);
+              if (node) node.remove();
+            };
+          }, 'dsh-fold-fix: readable user bubble');
+        }
+      } catch (error) {
+        if (typeof console !== 'undefined') console.warn('[dsh-fold-fix]', error);
+      }
+    }
+
+    exports.apply = start;
+    exports.inject = [];
+    return module.exports;
+		})();
+		// GEB preset is Host-only (registered with ctx.agentPresets.register in
+		// merged/index.js). Its client half is a no-op so the switch layer still
+		// tracks it like every other component and the panel lists it.
+		const __gebPreset = { inject: [], apply() {} };
 
 		// ------------------------------------------------------------------
 		// Merged-level component switches.
 		//
-		// Five volatile Config booleans (enablePromptRewriter, enableAskGuide,
-		// enableClaudeStyle, enableA2ui, enableContinuity; default true) reach
-		// this module as SyncedConfigRefs. Each enabled component runs in its
-		// own Cordis child fiber so turning a switch off disposes everything
-		// that component registered; turning it back on mounts a fresh fiber.
+		// Seven volatile Config booleans (enablePromptRewriter, enableAskGuide,
+		// enableClaudeStyle, enableA2ui, enableContinuity, enableFoldFix,
+		// enableGebPreset; default true) reach this module as SyncedConfigRefs.
+		// Each enabled component runs in its own Cordis child fiber so turning a
+		// switch off disposes everything that component registered; turning it
+		// back on mounts a fresh fiber.
 		// The switches panel itself is never gated, so a component can always
 		// be turned back on. It registers into plugins.bundle.settings (a
 		// list slot rendered before the component rows), NOT into the keyed
@@ -7746,6 +7847,8 @@ button > [data-dcc-badge]:not([data-dcc-badge="quiet"]),.dcc-picker .dcc-level:n
 			['claude-style', 'enableClaudeStyle', __claudeStyle],
 			['a2ui', 'enableA2ui', __a2ui],
 			['continuity', 'enableContinuity', __continuity],
+			['fold-fix', 'enableFoldFix', __foldFix],
+			['geb-preset', 'enableGebPreset', __gebPreset],
 		]
 		const __SWITCH_DICTIONARIES = {
 			en: {
@@ -7764,6 +7867,10 @@ button > [data-dcc-badge]:not([data-dcc-badge="quiet"]),.dcc-picker .dcc-level:n
 				'component.a2ui.hint': 'Generative UI surfaces, the a2ui_render and a2ui_ask tools, and the /a2ui command.',
 				'component.continuity': 'Continuity Unified',
 				'component.continuity.hint': 'Unified model picker in the composer and persistent mode.',
+				'component.fold-fix': 'Fold Fix',
+				'component.fold-fix.hint': 'Keeps folded long messages readable: removes the fade mask and repaints dark text inside user bubbles.',
+				'component.geb-preset': 'GEB Preset',
+				'component.geb-preset.hint': 'Registers the "GEB 分形法典" agent preset with the geb-engineering and windows-admin-broker skills.',
 			},
 			zh: {
 				title: '组件开关',
@@ -7781,6 +7888,10 @@ button > [data-dcc-badge]:not([data-dcc-badge="quiet"]),.dcc-picker .dcc-level:n
 				'component.a2ui.hint': '生成式交互界面、a2ui_render 与 a2ui_ask 工具，以及 /a2ui 命令。',
 				'component.continuity': 'Continuity Unified',
 				'component.continuity.hint': '输入框里的统一模型选择器与持续模式。',
+				'component.fold-fix': '折叠修复',
+				'component.fold-fix.hint': '让折叠的长消息保持可读：去掉渐变遮罩，修正用户气泡里看不清的深色文字。',
+				'component.geb-preset': 'GEB 预设',
+				'component.geb-preset.hint': '注册「GEB 分形法典」Agent 预设，附带 geb-engineering 与 windows-admin-broker 技能。',
 			},
 		}
 		const __SWITCH_TOKENS = {
@@ -7949,6 +8060,8 @@ button > [data-dcc-badge]:not([data-dcc-badge="quiet"]),.dcc-picker .dcc-level:n
 				...(__claudeStyle.inject ?? []),
 				...(__a2ui.inject ?? []),
 				...(__continuity.inject ?? []),
+				...(__foldFix.inject ?? []),
+				...(__gebPreset.inject ?? []),
 			])],
 			apply(ctx, config) {
 				const mounted = new Map()

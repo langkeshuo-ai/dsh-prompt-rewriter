@@ -2,6 +2,36 @@
 
 本文件只记录 `merged/` 一体化包的版本。Prompt Rewriter 的上游历史与本地定制日志见仓库根目录 [CHANGELOG.md](../CHANGELOG.md)。
 
+## [2.5.0-local.1] - 2026-12-31
+
+**中文**
+
+### 新增
+
+- 合并第六个组件 **Fold Fix**（`dsh-fold-fix@0.0.2`，`components/fold-fix/`）：去掉折叠消息的渐变遮罩，并把用户气泡里看不清的深色文字重绘为气泡文字色；纯客户端组件，宿主为空实现。
+- 合并第七个组件 **GEB Preset**（来自 `@local/dsh-geb-preset@1.0.0`，`components/geb-preset/`）：向 `agentPresets` 注册「GEB 分形法典」预设（`geb`，含 `geb-engineering` 与 `windows-admin-broker` 两个技能、24 个子行）；由合并包 Host 直接注册，不再需要独立的 `preset-geb` Loader 行，技能目录随包分发并从模块位置解析。
+- 组件开关增至 7 个（新增 `enableFoldFix`、`enableGebPreset`，默认开启）；合并包 Config 从 120 增至 122 个字段。
+
+### 变更
+
+- 「组件开关」面板与 Host/客户端子 fiber 开关层同步覆盖 Fold Fix 与 GEB Preset；关闭 GEB 预设会从注册表注销 `geb`（新会话不再可选，已运行的 Agent 保留其代际），重新开启会重新注册。
+- 迁移：从 profile 移除独立的 `dsh-fold-fix` 与 `@local/dsh-geb-preset`（依赖与 `dsh.profile.bundles`），否则会重复注册样式或触发 `Duplicate agent preset: geb`（重复预设会被记录并跳过，不影响其余组件）。
+- 测试、门禁与文档同步：`test-host` 覆盖 122 字段、GEB 预设注册/注销与 24 个子行；`test-merge` 覆盖 Fold Fix 样式注入与 7 个客户端子 fiber；`gate` 新增两组件文件、技能与预设断言。
+
+**English**
+
+### Added
+
+- Merged a sixth component **Fold Fix** (`dsh-fold-fix@0.0.2`, `components/fold-fix/`): removes the fade mask from folded messages and repaints unreadable dark text inside user bubbles; client-only, with a no-op Host half.
+- Merged a seventh component **GEB Preset** (from `@local/dsh-geb-preset@1.0.0`, `components/geb-preset/`): registers the "GEB 分形法典" preset (`geb`, 24 child rows including the `geb-engineering` and `windows-admin-broker` skills) with `agentPresets`; the merged Host registers it directly, so no standalone `preset-geb` Loader row is needed, and its skills ship inside the package and resolve from the module URL.
+- Component switches grow to seven (adding `enableFoldFix` and `enableGebPreset`, default on); the merged Config grows from 120 to 122 fields.
+
+### Changed
+
+- The "Components" panel and the Host/client child-fiber switch layer cover Fold Fix and GEB Preset too; switching the GEB preset off unregisters `geb` (new sessions no longer offer it, running Agents keep their generation) and switching it back on registers it again.
+- Migration: remove the standalone `dsh-fold-fix` and `@local/dsh-geb-preset` from the profile (dependencies and `dsh.profile.bundles`), otherwise styles register twice or `Duplicate agent preset: geb` is logged (a duplicate preset is skipped without affecting the other components).
+- Tests, gate and docs updated: `test-host` covers 122 fields, GEB registration/unregistration and its 24 child rows; `test-merge` covers Fold Fix style injection and all seven client child fibers; `gate` adds both components' files, skills and preset assertions.
+
 ## [2.4.0-local.1] - 2026-12-30
 
 **中文**

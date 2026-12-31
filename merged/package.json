@@ -1,7 +1,7 @@
 {
 	"name": "dsh-prompt-rewriter",
-	"version": "2.4.0-local.1",
-	"description": "All-in-one DeepSeek Harness plugin: Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified in one package and one Loader row, with per-component on/off switches.",
+	"version": "2.5.0-local.1",
+	"description": "All-in-one DeepSeek Harness plugin: Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified + Fold Fix + GEB Preset in one package and one Loader row, with per-component on/off switches.",
 	"type": "module",
 	"icon": "icon.svg",
 	"exports": {
@@ -55,6 +55,14 @@
 		"components/continuity/LICENSE-MODELGLANCE",
 		"components/continuity/NOTICE-UNIFIED.md",
 		"components/continuity/README.md",
+		"components/fold-fix/lib/index.js",
+		"components/fold-fix/package.json",
+		"components/geb-preset/index.js",
+		"components/geb-preset/preset.js",
+		"components/geb-preset/README.md",
+		"components/geb-preset/skills/geb-engineering/SKILL.md",
+		"components/geb-preset/skills/geb-engineering/references/*.md",
+		"components/geb-preset/skills/windows-admin-broker/SKILL.md",
 		"LICENSE",
 		"LICENSE.prompt-rewriter",
 		"LICENSE.ask-guide",
@@ -105,7 +113,9 @@
 		"a2ui",
 		"generative-ui",
 		"continuity",
-		"model-selector"
+		"model-selector",
+		"fold-fix",
+		"geb-preset"
 	],
 	"license": "MIT",
 	"author": "langkeshuo-ai (merged build); upstream authors: huaguoxingkong, Nwflower, 01Virex and others",
@@ -154,7 +164,7 @@
 		}
 	},
 	"scripts": {
-		"check": "node --check index.js && node --check client.js && node --check components/prompt-rewriter/index.js && node --check components/ask-guide/ask-guide-host.js && node --check components/claude-style/lib/host/index.js && node --check components/a2ui/lib/index.js && node --check components/continuity/lib/index.js",
+		"check": "node --check index.js && node --check client.js && node --check components/prompt-rewriter/index.js && node --check components/ask-guide/ask-guide-host.js && node --check components/claude-style/lib/host/index.js && node --check components/a2ui/lib/index.js && node --check components/continuity/lib/index.js && node --check components/fold-fix/lib/index.js && node --check components/geb-preset/index.js && node --check components/geb-preset/preset.js",
 		"test": "node tests/test-merge.mjs && node tests/test-host.mjs",
 		"gate": "node scripts/gate.mjs",
 		"pack": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && npm pack --pack-destination dist"

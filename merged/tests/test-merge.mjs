@@ -1,4 +1,4 @@
-// Verification for the merged all-in-one package (Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified).
+// Verification for the merged all-in-one package (Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified + Fold Fix + GEB Preset).
 // Run: node tests/test-merge.mjs
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -48,6 +48,13 @@ for (const file of [
   'components/continuity/lib/index.js', 'components/continuity/package.json',
   'components/continuity/LICENSE', 'components/continuity/LICENSE-MODELGLANCE',
   'components/continuity/NOTICE-UNIFIED.md', 'components/continuity/README.md',
+  'components/fold-fix/lib/index.js', 'components/fold-fix/package.json',
+  'components/geb-preset/index.js', 'components/geb-preset/preset.js', 'components/geb-preset/README.md',
+  'components/geb-preset/skills/geb-engineering/SKILL.md',
+  'components/geb-preset/skills/geb-engineering/references/geb-manual-protocol.md',
+  'components/geb-preset/skills/geb-engineering/references/geb-manual-mindset.md',
+  'components/geb-preset/skills/geb-engineering/references/geb-manual-manifesto.md',
+  'components/geb-preset/skills/windows-admin-broker/SKILL.md',
   'LICENSE', 'LICENSE.claude-style', 'LICENSE.ask-guide', 'LICENSE.prompt-rewriter', 'LICENSE.a2ui',
   'NOTICE.md', 'docs/MAINTENANCE.md',
 ]) {
@@ -56,6 +63,10 @@ for (const file of [
 assert.ok(pkg.files.includes('client.*.js'), 'chunk glob must be packed')
 assert.ok(pkg.files.includes('components/claude-style/lib/host/*.js'), 'claude-style host must be packed')
 assert.ok(pkg.files.includes('components/claude-style/packages/client/src/features/sodium/LICENSE'), 'PolyForm Shield licence must be packed')
+assert.ok(pkg.files.includes('components/geb-preset/skills/geb-engineering/SKILL.md'), 'GEB main skill must be packed')
+assert.ok(pkg.files.includes('components/geb-preset/skills/geb-engineering/references/*.md'), 'GEB reference skills must be packed')
+assert.ok(pkg.files.includes('components/geb-preset/skills/windows-admin-broker/SKILL.md'), 'GEB admin skill must be packed')
+assert.ok(pkg.files.includes('components/fold-fix/lib/index.js'), 'fold-fix host must be packed')
 
 // ---------------------------------------------------------------------------
 // Feature chunks must sit beside client.js and register under the merged id.
@@ -98,6 +109,8 @@ for (const marker of [
   "import * as claudeStyle from './components/claude-style/lib/host/index.js'",
   "import * as a2ui from './components/a2ui/lib/index.js'",
   "import * as continuity from './components/continuity/lib/index.js'",
+  "import * as foldFix from './components/fold-fix/lib/index.js'",
+  "import * as gebPreset from './components/geb-preset/index.js'",
   'export const name = \'dsh-prompt-rewriter\'',
   'export const Config = z.object(dict)',
   // Component switches: volatile fields + child-fiber gating.
@@ -106,6 +119,8 @@ for (const marker of [
   'enableClaudeStyle: z',
   'enableA2ui: z',
   'enableContinuity: z',
+  'enableFoldFix: z',
+  'enableGebPreset: z',
   '.volatile()',
   "ctx.plugin(",
   "loader/volatile-update",
@@ -114,6 +129,8 @@ for (const marker of [
   "['claude-style', 'enableClaudeStyle', claudeStyle]",
   "['a2ui', 'enableA2ui', a2ui]",
   "['continuity', 'enableContinuity', continuity]",
+  "['fold-fix', 'enableFoldFix', foldFix]",
+  "['geb-preset', 'enableGebPreset', gebPreset]",
   'component.apply(childCtx, childConfig)',
   'dsh-prompt-rewriter: component switches',
 ]) assert.ok(hostSource.includes(marker), `host marker missing: ${marker}`)
@@ -129,6 +146,8 @@ for (const marker of [
   'const __claudeStyle = (() => {',
   'const __a2ui = (() => {',
   'const __continuity = (() => {',
+  'const __foldFix = (() => {',
+  'const __gebPreset = { inject: [], apply() {} };',
   "const ROW_ID = 'dsh-prompt-rewriter'",
   '/dsh-help-me-to-ask',
   '/api/prompt-enhance',
@@ -140,6 +159,8 @@ for (const marker of [
   "['claude-style', 'enableClaudeStyle', __claudeStyle]",
   "['a2ui', 'enableA2ui', __a2ui]",
   "['continuity', 'enableContinuity', __continuity]",
+  "['fold-fix', 'enableFoldFix', __foldFix]",
+  "['geb-preset', 'enableGebPreset', __gebPreset]",
   'function __ComponentsPanel(props)',
   "if (!pkg || pkg.name !== 'dsh-prompt-rewriter') return null",
   'function __ComponentsCard(props)',
@@ -152,6 +173,11 @@ for (const marker of [
   'Ask Guide locale namespace already registered; reusing it',
   'Continuity locale namespace already registered; reusing it',
   'key:`dsh-prompt-rewriter`',
+  "var STYLE_ID = 'dsh-fold-fix'",
+  '.bt-ububble{color:var(--bt-user-ink,#fcfcfc)!important}',
+  '[data-folded] .bt-fold-body{mask-image:none!important;-webkit-mask-image:none!important}',
+  "'component.fold-fix'",
+  "'component.geb-preset'",
 ]) assert.ok(clientSource.includes(marker), `client marker missing: ${marker}`)
 assert.ok(!clientSource.includes('key:`dsh-genui-a2ui`'), 'a2ui plugin-manager settings must bind to the merged row id')
 assert.ok(!clientSource.includes('data-plugin="dsh-codex-continuity"'), 'continuity CSS must not keep its standalone plugin-id exclusion')
@@ -621,7 +647,7 @@ assert.deepEqual(effectErrors, [], 'duplicate modelGlance locale must be handled
       return fiber
     },
   }
-  const values = { enablePromptRewriter: true, enableAskGuide: true, enableClaudeStyle: true, enableA2ui: false, enableContinuity: true }
+  const values = { enablePromptRewriter: true, enableAskGuide: true, enableClaudeStyle: true, enableA2ui: false, enableContinuity: true, enableFoldFix: true, enableGebPreset: true }
   const subscribers = new Map()
   const refs = {}
   for (const key of Object.keys(values)) {
@@ -647,9 +673,12 @@ assert.deepEqual(effectErrors, [], 'duplicate modelGlance locale must be handled
 
   assert.deepEqual(
     switchFibers.map((fiber) => fiber.name),
-    ['dsh-prompt-rewriter:prompt-rewriter', 'dsh-prompt-rewriter:ask-guide', 'dsh-prompt-rewriter:claude-style', 'dsh-prompt-rewriter:continuity'],
+    ['dsh-prompt-rewriter:prompt-rewriter', 'dsh-prompt-rewriter:ask-guide', 'dsh-prompt-rewriter:claude-style', 'dsh-prompt-rewriter:continuity', 'dsh-prompt-rewriter:fold-fix', 'dsh-prompt-rewriter:geb-preset'],
     'disabled A2UI must not get a client fiber',
   )
+  const foldStyle = head.children.find((el) => el.id === 'dsh-fold-fix')
+  assert.ok(foldStyle, 'Fold Fix injects its <style id="dsh-fold-fix"> when mounted')
+  assert.ok(foldStyle.textContent.includes('.bt-ububble'), 'Fold Fix style pins readable ink in user bubbles')
   assert.ok(hasSlot('conversation.input.right', 'prompt-enhance'), 'Prompt Rewriter mounted')
   assert.ok(hasSlot('conversation.input.left', 'dsh-help-me-to-ask-quick'), 'Ask Guide mounted')
   assert.ok(!hasSlot('conversation.input.left', 'dsh-genui-a2ui.tier'), 'A2UI must not mount while enableA2ui is false')
@@ -695,10 +724,38 @@ assert.deepEqual(effectErrors, [], 'duplicate modelGlance locale must be handled
     1,
     'exactly one live Continuity fiber after toggling back on',
   )
+
+  // Turn Fold Fix off and back on live.
+  const foldFiber = switchFibers.find((fiber) => fiber.name === 'dsh-prompt-rewriter:fold-fix')
+  assert.ok(foldFiber && !foldFiber.disposed, 'Fold Fix starts mounted')
+  values.enableFoldFix = false
+  await fire('enableFoldFix')
+  assert.equal(foldFiber.disposed, true, 'turning enableFoldFix off disposes the Fold Fix fiber')
+  values.enableFoldFix = true
+  await fire('enableFoldFix')
+  assert.equal(
+    switchFibers.filter((fiber) => fiber.name === 'dsh-prompt-rewriter:fold-fix' && !fiber.disposed).length,
+    1,
+    'exactly one live Fold Fix fiber after toggling back on',
+  )
+
+  // Turn GEB preset off and back on live (client stub only; the Host half owns registration).
+  const gebFiber = switchFibers.find((fiber) => fiber.name === 'dsh-prompt-rewriter:geb-preset')
+  assert.ok(gebFiber && !gebFiber.disposed, 'GEB preset client stub starts mounted')
+  values.enableGebPreset = false
+  await fire('enableGebPreset')
+  assert.equal(gebFiber.disposed, true, 'turning enableGebPreset off disposes the GEB preset fiber')
+  values.enableGebPreset = true
+  await fire('enableGebPreset')
+  assert.equal(
+    switchFibers.filter((fiber) => fiber.name === 'dsh-prompt-rewriter:geb-preset' && !fiber.disposed).length,
+    1,
+    'exactly one live GEB preset fiber after toggling back on',
+  )
   assert.deepEqual(switchErrors, [], 'no component threw while switching')
 }
 
-console.log('PASS merged client factory: Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified load from one module')
+console.log('PASS merged client factory: Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified + Fold Fix + GEB preset load from one module')
 console.log('PASS merged component switches: each bundled component runs in its own child fiber and can be switched off/on live')
 console.log('PASS merged package: one Loader row, one config form, chunks and licences shipped')
 process.exit(0)

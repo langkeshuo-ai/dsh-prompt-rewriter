@@ -1,7 +1,7 @@
 /**
  * dsh-prompt-rewriter — merged Host half.
  *
- * One Loader row (`dsh-prompt-rewriter`) loads five independently maintained
+ * One Loader row (`dsh-prompt-rewriter`) loads seven independently maintained
  * components from `components/`:
  *
  *   - Prompt Rewriter  — `components/prompt-rewriter/index.js`
@@ -9,6 +9,8 @@
  *   - Claude Code Style — `components/claude-style/lib/host/index.js`
  *   - A2UI             — `components/a2ui/lib/index.js`
  *   - Continuity Unified — `components/continuity/lib/index.js`
+ *   - Fold Fix          — `components/fold-fix/lib/index.js` (Host no-op; client styles)
+ *   - GEB Preset        — `components/geb-preset/index.js` (registers the `geb` agent preset)
  *
  * The Config schema is composed from each component's own Config.dict so an
  * upstream component update that adds or removes volatile fields is picked up
@@ -20,8 +22,9 @@
  *
  * Component switches
  * ------------------
- * Five top-level volatile booleans (`enablePromptRewriter`, `enableAskGuide`,
- * `enableClaudeStyle`, `enableA2ui`, `enableContinuity`, default `true`) let the
+ * Seven top-level volatile booleans (`enablePromptRewriter`, `enableAskGuide`,
+ * `enableClaudeStyle`, `enableA2ui`, `enableContinuity`, `enableFoldFix`,
+ * `enableGebPreset`; default `true`) let the
  * user turn ONE bundled component off without uninstalling the package. They
  * are volatile so the browser half receives them and both halves can react
  * without a DSH restart:
@@ -46,6 +49,8 @@ import * as askGuide from './components/ask-guide/ask-guide-host.js'
 import * as claudeStyle from './components/claude-style/lib/host/index.js'
 import * as a2ui from './components/a2ui/lib/index.js'
 import * as continuity from './components/continuity/lib/index.js'
+import * as foldFix from './components/fold-fix/lib/index.js'
+import * as gebPreset from './components/geb-preset/index.js'
 import { Config as claudeStyleConfig } from './components/claude-style/lib/host/settings.js'
 
 export const name = 'dsh-prompt-rewriter'
@@ -57,6 +62,10 @@ export const inject = [
 		...(claudeStyle.inject ?? []),
 		...(a2ui.inject ?? []),
 		...(continuity.inject ?? []),
+		...(foldFix.inject ?? []),
+		// gebPreset.inject (agentPresets) is deliberately NOT part of the top-level
+		// inject: its child fiber declares it, so a profile without the preset
+		// registry still loads the other six components.
 	]),
 ]
 
@@ -100,6 +109,16 @@ const switchDict = {
 		.default(true)
 		.volatile()
 		.description('Component switch — Continuity Unified: unified model picker and persistent mode'),
+	enableFoldFix: z
+		.boolean()
+		.default(true)
+		.volatile()
+		.description('Component switch — Fold Fix: readable folded messages (no fade mask, fixed ink in user bubbles)'),
+	enableGebPreset: z
+		.boolean()
+		.default(true)
+		.volatile()
+		.description('Component switch — GEB Preset: registers the GEB agent preset and its two skills'),
 }
 
 const fieldSources = [
@@ -145,7 +164,7 @@ function switchOn(config, key) {
 	}
 }
 
-/** The five bundled components and the switch that gates each one. */
+/** The seven bundled components and the switch that gates each one. */
 function components() {
 	return [
 		['prompt-rewriter', 'enablePromptRewriter', rewriter],
@@ -153,6 +172,8 @@ function components() {
 		['claude-style', 'enableClaudeStyle', claudeStyle],
 		['a2ui', 'enableA2ui', a2ui],
 		['continuity', 'enableContinuity', continuity],
+		['fold-fix', 'enableFoldFix', foldFix],
+		['geb-preset', 'enableGebPreset', gebPreset],
 	]
 }
 

@@ -1,7 +1,7 @@
 # NOTICE — merged package
 
-`dsh-prompt-rewriter` (merged build, package version `2.4.0-local.1`) combines five
-separately maintained upstream works behind one Loader row. Nothing here
+`dsh-prompt-rewriter` (merged build, package version `2.5.0-local.1`) combines seven
+separately maintained works behind one Loader row. Nothing here
 relicenses the others: each component keeps its own licence and notices.
 
 | Component | Where | Upstream / version | Licence | Notices |
@@ -11,6 +11,8 @@ relicenses the others: each component keeps its own licence and notices.
 | Claude Code Style | `components/claude-style/`, composed into `client.js` + `client.*.js` | `Nwflower/dsh-claude-style@0.24.0` | MIT, **except the Sodium rendering engine** | `LICENSE.claude-style`, `components/claude-style/docs/NOTICE.md`, `components/claude-style/docs/THIRD_PARTY_NOTICES.md` |
 | A2UI | `components/a2ui/`, composed into `client.js` + `client.runtime.js` / `client.streaming.js` / `client.echarts.js` / `client.mermaid.js` | `Geekhyt/dsh-genui-a2ui@0.5.22`, fork `langkeshuo-ai/dsh-genui-a2ui` (`arch-graph`) | MIT (`LICENSE.a2ui`, `components/a2ui/LICENSE`) | `components/a2ui/THIRD_PARTY_NOTICES.md` |
 | Continuity Unified | `components/continuity/`, composed into `client.js` | `guishen101/dsh-codex-continuity@3.0.0-local.6` (local unified fork), embedding `DavidLiu12-code/dsh-model-glance` UI | MIT (`components/continuity/LICENSE`, `components/continuity/LICENSE-MODELGLANCE`) | `components/continuity/NOTICE-UNIFIED.md` |
+| Fold Fix | `components/fold-fix/`, composed into `client.js` | `dsh-fold-fix@0.0.2` (local plugin snapshot) | MIT (`components/fold-fix/package.json`) | — |
+| GEB Preset | `components/geb-preset/` (Host-only preset definition + skills) | `@local/dsh-geb-preset@1.0.0` (local bundle) | MIT, local work | `components/geb-preset/README.md` |
 
 ## Claude Code Style licence note
 
@@ -40,6 +42,9 @@ split licence above.
   `guishen101/dsh-codex-continuity`, with the `dsh-model-glance` UI by
   DavidLiu12-code (MIT). See `components/continuity/NOTICE-UNIFIED.md`,
   `components/continuity/LICENSE` and `components/continuity/LICENSE-MODELGLANCE`.
+- Fold Fix: local client-only style plugin (`dsh-fold-fix`), no third-party material.
+- GEB Preset: local preset definition and two local skills (`geb-engineering`,
+  `windows-admin-broker`), no third-party material.
 
 ## Unofficial project
 

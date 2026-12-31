@@ -1,0 +1,22 @@
+{
+  "name": "dsh-fold-fix",
+  "version": "0.0.2",
+  "description": "Keep folded long messages readable: drop the fade mask and force user-bubble markdown to inherit its text colour.",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [],
+      "platform": "web"
+    }
+  }
+}
