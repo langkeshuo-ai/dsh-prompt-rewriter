@@ -2,6 +2,28 @@
 
 本文件只记录 `merged/` 一体化包的版本。Prompt Rewriter 的上游历史与本地定制日志见仓库根目录 [CHANGELOG.md](../CHANGELOG.md)。
 
+## [2.5.0-local.3] - 2027-01-02
+
+**中文**
+
+### 变更
+
+- **拆分 Ask Guide**：Ask Guide 从合并包移出，改为独立插件包 `dsh-help-me-to-ask@1.0.5-local.1`（源码在 `components/ask-guide/`），在插件列表单独显示为「提问引导 Ask Guide」，可单独开关。
+- 合并包不再注册 `/dsh-help-me-to-ask/*` 路由、`agent/created` / `agent/disposed` 钩子、Ask Guide 的澄清卡/输入框快捷控制/设置页槽位与 `dsh-help-me-to-ask` locale 命名空间。
+- 合并包 Config 移除 10 个 Ask Guide 字段（`enabled`、`triggerMode`、`maxClarifyRounds`、`watchTurns`、`briefConfirm`、`soundAlert`、`brainProvider`、`brainModel`、`brainEffort`、`cardClaimWaitMs`）与 `enableAskGuide` 开关：字段数 122 → 111，组件开关 7 → 6。
+- 组件开关面板、Host/客户端子 fiber 开关层与合并包测试/门禁同步移除 Ask Guide，并增加「合并包不得包含 Ask Guide」负向断言。
+- 迁移：profile 需新增独立包 `dsh-help-me-to-ask` 依赖与 `dsh.profile.bundles` 条目，把 Ask Guide 配置移到 `dsh-help-me-to-ask` 行，移除 `dsh-prompt-rewriter` 行里的 `enableAskGuide` 与 Ask Guide 字段，并删除 `- id: dsh-help-me-to-ask` 的 `disabled: true`。
+
+**English**
+
+### Changed
+
+- **Split Ask Guide out**: Ask Guide is no longer part of the merged package; it now ships as the standalone plugin `dsh-help-me-to-ask@1.0.5-local.1` (source under `components/ask-guide/`), listed separately as "提问引导 Ask Guide" with its own on/off row.
+- The merged package no longer registers `/dsh-help-me-to-ask/*` routes, `agent/created` / `agent/disposed` hooks, Ask Guide slots (clarification card, composer quick control, settings section) or the `dsh-help-me-to-ask` locale namespace.
+- The merged Config drops the 10 Ask Guide fields (`enabled`, `triggerMode`, `maxClarifyRounds`, `watchTurns`, `briefConfirm`, `soundAlert`, `brainProvider`, `brainModel`, `brainEffort`, `cardClaimWaitMs`) and the `enableAskGuide` switch: 122 → 111 fields and 7 → 6 component switches.
+- The Components panel, Host/client child-fiber switch layer, merged tests and gates drop Ask Guide and add negative assertions that the merged package never bundles it.
+- Migration: add the standalone `dsh-help-me-to-ask` dependency and `dsh.profile.bundles` entry, move Ask Guide config to the `dsh-help-me-to-ask` row, drop `enableAskGuide` and Ask Guide fields from the `dsh-prompt-rewriter` row, and remove `disabled: true` from the `- id: dsh-help-me-to-ask` patch entry.
+
 ## [2.5.0-local.2] - 2027-01-02
 
 **中文**

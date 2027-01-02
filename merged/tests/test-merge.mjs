@@ -1,4 +1,4 @@
-// Verification for the merged all-in-one package (Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified + Fold Fix + GEB Preset).
+// Verification for the merged all-in-one package (Prompt Rewriter + Claude Code Style + A2UI + Continuity Unified + Fold Fix + GEB Preset). Ask Guide is a standalone package and must not be bundled here.
 // Run: node tests/test-merge.mjs
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -38,7 +38,6 @@ for (const file of [
   'client.js', 'index.js', 'components/prompt-rewriter/index.js',
   'components/prompt-rewriter/legacy-rules.mjs', 'components/prompt-rewriter/intent-first-rules.mjs',
   'components/prompt-rewriter/workbuddy-rules.mjs',
-  'components/ask-guide/ask-guide-host.js', 'components/ask-guide/LICENSE.ask-guide',
   'components/claude-style/package.json', 'components/claude-style/lib/host/index.js',
   'components/claude-style/lib/prices.json', 'components/claude-style/lib/peakrate-catalog.json',
   'components/claude-style/lib/model-descriptions.json',
@@ -55,7 +54,7 @@ for (const file of [
   'components/geb-preset/skills/geb-engineering/references/geb-manual-mindset.md',
   'components/geb-preset/skills/geb-engineering/references/geb-manual-manifesto.md',
   'components/geb-preset/skills/windows-admin-broker/SKILL.md',
-  'LICENSE', 'LICENSE.claude-style', 'LICENSE.ask-guide', 'LICENSE.prompt-rewriter', 'LICENSE.a2ui',
+  'LICENSE', 'LICENSE.claude-style', 'LICENSE.prompt-rewriter', 'LICENSE.a2ui',
   'NOTICE.md', 'docs/MAINTENANCE.md',
 ]) {
   assert.ok(fs.existsSync(path.join(root, file)), `missing shipped file ${file}`)
@@ -105,7 +104,6 @@ for (const name of referencedChunks) {
 // ---------------------------------------------------------------------------
 for (const marker of [
   "import * as rewriter from './components/prompt-rewriter/index.js'",
-  "import * as askGuide from './components/ask-guide/ask-guide-host.js'",
   "import * as claudeStyle from './components/claude-style/lib/host/index.js'",
   "import * as a2ui from './components/a2ui/lib/index.js'",
   "import * as continuity from './components/continuity/lib/index.js'",
@@ -115,7 +113,6 @@ for (const marker of [
   'export const Config = z.object(dict)',
   // Component switches: volatile fields + child-fiber gating.
   'enablePromptRewriter: z',
-  'enableAskGuide: z',
   'enableClaudeStyle: z',
   'enableA2ui: z',
   'enableContinuity: z',
@@ -125,7 +122,6 @@ for (const marker of [
   "ctx.plugin(",
   "loader/volatile-update",
   "['prompt-rewriter', 'enablePromptRewriter', rewriter]",
-  "['ask-guide', 'enableAskGuide', askGuide]",
   "['claude-style', 'enableClaudeStyle', claudeStyle]",
   "['a2ui', 'enableA2ui', a2ui]",
   "['continuity', 'enableContinuity', continuity]",
@@ -134,6 +130,10 @@ for (const marker of [
   'component.apply(childCtx, childConfig)',
   'dsh-prompt-rewriter: component switches',
 ]) assert.ok(hostSource.includes(marker), `host marker missing: ${marker}`)
+for (const forbidden of ['components/ask-guide', 'askGuide', 'enableAskGuide', "'dsh-help-me-to-ask'"]) {
+  assert.ok(!hostSource.includes(forbidden), `merged host must not bundle Ask Guide: ${forbidden}`)
+}
+assert.ok(!fs.existsSync(path.join(root, 'components', 'ask-guide')), 'merged/components/ask-guide must not exist')
 
 // ---------------------------------------------------------------------------
 // Composed client module
@@ -142,20 +142,16 @@ for (const marker of [
   "window.__ModuleLoader__.load({",
   "id: 'dsh-prompt-rewriter'",
   'const __rewriter = (() => {',
-  'const __askGuide = (() => {',
   'const __claudeStyle = (() => {',
   'const __a2ui = (() => {',
   'const __continuity = (() => {',
   'const __foldFix = (() => {',
   'const __gebPreset = { inject: [], apply() {} };',
-  "const ROW_ID = 'dsh-prompt-rewriter'",
-  '/dsh-help-me-to-ask',
   '/api/prompt-enhance',
   '/dsh-codex-continuity/api',
   // Component switch layer: five gated child fibers + merged-level panel.
   "const __SWITCH_NS = 'dsh-prompt-rewriter.components'",
   "['prompt-rewriter', 'enablePromptRewriter', __rewriter]",
-  "['ask-guide', 'enableAskGuide', __askGuide]",
   "['claude-style', 'enableClaudeStyle', __claudeStyle]",
   "['a2ui', 'enableA2ui', __a2ui]",
   "['continuity', 'enableContinuity', __continuity]",
@@ -170,7 +166,6 @@ for (const marker of [
   'component.apply(ctx, config)',
   'ref.subscribe(',
   'dsh-prompt-rewriter: component switches',
-  'Ask Guide locale namespace already registered; reusing it',
   'Continuity locale namespace already registered; reusing it',
   'key:`dsh-prompt-rewriter`',
   "var STYLE_ID = 'dsh-fold-fix'",
@@ -179,6 +174,9 @@ for (const marker of [
   "'component.fold-fix'",
   "'component.geb-preset'",
 ]) assert.ok(clientSource.includes(marker), `client marker missing: ${marker}`)
+for (const forbidden of ['__askGuide', 'dsh-help-me-to-ask', 'enableAskGuide']) {
+  assert.ok(!clientSource.includes(forbidden), `merged client must not embed Ask Guide: ${forbidden}`)
+}
 assert.ok(!clientSource.includes('key:`dsh-genui-a2ui`'), 'a2ui plugin-manager settings must bind to the merged row id')
 assert.ok(!clientSource.includes('data-plugin="dsh-codex-continuity"'), 'continuity CSS must not keep its standalone plugin-id exclusion')
 assert.ok(clientSource.includes('[data-slot="conversation.input.model.options"] > [data-slot-item]{'), 'continuity CSS must hide every model-options slot item in its unified view')
@@ -494,9 +492,7 @@ const bySlot = (name, id) => slots.find((slot) => slot.name === name && slot.id 
 const byKey = (name, key) => slots.find((slot) => slot.name === name && slot.key === key)
 assert.ok(bySlot('conversation.input.right', 'prompt-enhance'), 'Prompt Rewriter composer control missing')
 assert.ok(bySlot('settings.section', 'prompt-enhance'), 'Prompt Rewriter settings section missing')
-assert.ok(bySlot('conversation.input.left', 'dsh-help-me-to-ask-quick'), 'Ask Guide quick control missing')
-assert.ok(bySlot('conversation.input.dock', 'dsh-help-me-to-ask-pending'), 'Ask Guide pending card missing')
-assert.ok(bySlot('settings.section', 'dsh-help-me-to-ask'), 'Ask Guide settings section missing')
+assert.ok(!slots.some((slot) => String(slot.id ?? '').startsWith('dsh-help-me-to-ask')), 'Ask Guide slots must not be registered by the merged client')
 // A2UI surfaces
 assert.ok(bySlot('conversation.input.left', 'dsh-genui-a2ui.tier'), 'A2UI tier control missing')
 assert.ok(bySlot('conversation.chat.turnTail', 'dsh-genui-a2ui'), 'A2UI turn tail missing')
@@ -528,7 +524,8 @@ const modelSlot = slots.find((slot) => slot.name === 'conversation.input.model' 
 assert.ok(modelSlot, 'Continuity unified model slot missing')
 assert.equal(modelSlot.locale, 'modelGlance', 'Continuity model slot must use its locale namespace')
 assert.equal(typeof modelSlot.inject, 'function', 'Continuity model slot must inject the session directory')
-assert.deepEqual([...new Set(locales)].sort(), ['dsh-help-me-to-ask', 'dsh-prompt-rewriter.components', 'modelGlance', 'prompt-enhance'])
+assert.deepEqual([...new Set(locales)].sort(), ['dsh-prompt-rewriter.components', 'modelGlance', 'prompt-enhance'])
+assert.ok(!locales.includes('dsh-help-me-to-ask'), 'merged client must not register the Ask Guide locale namespace')
 assert.deepEqual([...new Set(configRows)], ['dsh-prompt-rewriter'], 'every config form must bind to the merged row id')
 assert.deepEqual(effectErrors, [], 'no effect callback threw')
 for (const name of [
@@ -543,37 +540,6 @@ assert.deepEqual(
   'every Claude Style feature chunk must load and install without a runtime error',
 )
 assert.notEqual(body.getAttribute('data-dsh-claude-style'), null, 'claude-style apply claimed the page')
-
-// A standalone Ask Guide still mounted in the same profile (ds-bot bundles one)
-// registers the same locale namespace. The merged apply() must survive that
-// duplicate and still mount the remaining components.
-const slotsBeforeDuplicate = slots.length
-body.removeAttribute('data-dsh-claude-style')
-const duplicateCtx = {
-  ...ctx,
-  locale: {
-    register(ns) {
-      if (ns === 'dsh-help-me-to-ask') throw new Error('locale namespace "dsh-help-me-to-ask" already has locale "en"')
-      return () => {}
-    },
-    bind() { return (key) => key },
-  },
-  slots: {
-    inject(_name, factory) {
-      const result = factory()
-      if (result && typeof result.next === 'function') {
-        let step = result.next()
-        while (!step.done) step = result.next()
-      }
-      return result
-    },
-    register(meta) { slots.push(meta); return () => {} },
-  },
-}
-plugin.apply(duplicateCtx)
-assert.ok(slots.length > slotsBeforeDuplicate, 'components after a failing one must still apply')
-assert.notEqual(body.getAttribute('data-dsh-claude-style'), null, 'claude-style still claims the page after a duplicate locale error')
-assert.deepEqual(effectErrors, [], 'duplicate locale must be handled inside Ask Guide, not by effect failure')
 
 // A standalone Continuity Unified (or ModelGlance) in the same profile also
 // claims the `modelGlance` namespace. Continuity must reuse it without
@@ -665,7 +631,7 @@ assert.deepEqual(effectErrors, [], 'duplicate modelGlance locale must be handled
       return fiber
     },
   }
-  const values = { enablePromptRewriter: true, enableAskGuide: true, enableClaudeStyle: true, enableA2ui: false, enableContinuity: true, enableFoldFix: true, enableGebPreset: true }
+  const values = { enablePromptRewriter: true, enableClaudeStyle: true, enableA2ui: false, enableContinuity: true, enableFoldFix: true, enableGebPreset: true }
   const subscribers = new Map()
   const refs = {}
   for (const key of Object.keys(values)) {
@@ -691,14 +657,15 @@ assert.deepEqual(effectErrors, [], 'duplicate modelGlance locale must be handled
 
   assert.deepEqual(
     switchFibers.map((fiber) => fiber.name),
-    ['dsh-prompt-rewriter:prompt-rewriter', 'dsh-prompt-rewriter:ask-guide', 'dsh-prompt-rewriter:claude-style', 'dsh-prompt-rewriter:continuity', 'dsh-prompt-rewriter:fold-fix', 'dsh-prompt-rewriter:geb-preset'],
+    ['dsh-prompt-rewriter:prompt-rewriter', 'dsh-prompt-rewriter:claude-style', 'dsh-prompt-rewriter:continuity', 'dsh-prompt-rewriter:fold-fix', 'dsh-prompt-rewriter:geb-preset'],
     'disabled A2UI must not get a client fiber',
   )
   const foldStyle = head.children.find((el) => el.id === 'dsh-fold-fix')
   assert.ok(foldStyle, 'Fold Fix injects its <style id="dsh-fold-fix"> when mounted')
   assert.ok(foldStyle.textContent.includes('.bt-ububble'), 'Fold Fix style pins readable ink in user bubbles')
   assert.ok(hasSlot('conversation.input.right', 'prompt-enhance'), 'Prompt Rewriter mounted')
-  assert.ok(hasSlot('conversation.input.left', 'dsh-help-me-to-ask-quick'), 'Ask Guide mounted')
+  assert.ok(!hasSlot('conversation.input.left', 'dsh-help-me-to-ask-quick'), 'Ask Guide must not be mounted by the merged client')
+  assert.ok(!switchSlots.some((slot) => String(slot.id ?? '').startsWith('dsh-help-me-to-ask')), 'no Ask Guide slots after toggling')
   assert.ok(!hasSlot('conversation.input.left', 'dsh-genui-a2ui.tier'), 'A2UI must not mount while enableA2ui is false')
   assert.ok(switchSlots.some((slot) => slot.name === 'conversation.input.model'), 'Continuity model slot mounted')
   assert.equal(switchPanelSlots().length, 1, 'switches panel stays mounted even when A2UI is off')
@@ -711,7 +678,7 @@ assert.deepEqual(effectErrors, [], 'duplicate modelGlance locale must be handled
   const panel = switchComponents.get('plugins.bundle.settings|dsh-prompt-rewriter.switches')
   assert.equal(typeof panel, 'function', 'switches panel component registered')
   assert.equal(panel({ subject: { kind: 'bundle', pkg: { name: 'some-other-plugin' } } }), null, 'switches panel renders nothing on other bundles pages')
-  assert.ok(switchRows.length >= 1 && switchRows.every((id) => id === 'dsh-prompt-rewriter'), 'switches panel and Ask Guide both bind to the merged row config')
+  assert.ok(switchRows.length >= 1 && switchRows.every((id) => id === 'dsh-prompt-rewriter'), 'switches panel and remaining components bind to the merged row config')
   assert.equal(switchLocales.filter((ns) => ns === 'dsh-prompt-rewriter.components').length, 1, 'switches panel registers its locale namespace once')
   assert.deepEqual(switchErrors, [], 'no component threw while mounting')
 
@@ -779,7 +746,7 @@ assert.deepEqual(
   [],
   'no Claude Style feature chunk failed during any apply',
 )
-console.log('PASS merged client factory: Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified + Fold Fix + GEB preset load from one module')
+console.log('PASS merged client factory: Prompt Rewriter + Claude Code Style + A2UI + Continuity Unified + Fold Fix + GEB preset load from one module (no Ask Guide)')
 console.log('PASS merged component switches: each bundled component runs in its own child fiber and can be switched off/on live')
 console.log('PASS merged package: one Loader row, one config form, chunks and licences shipped')
 process.exit(0)

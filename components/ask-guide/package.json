@@ -1,0 +1,57 @@
+{
+  "name": "dsh-help-me-to-ask",
+  "version": "1.0.5-local.1",
+  "type": "module",
+  "description": "提问引导 Ask Guide（dsh-HelpMe-To-Ask）— 在模型动手前先问清楚目标、交付物与验收标准，整理成任务说明 / Ask before it builds: turn vague requests into a clear task sheet for DeepSeek Harness.",
+  "icon": "icon.svg",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "clarification",
+    "task-brief",
+    "effective-asking",
+    "ask-guide",
+    "prompt",
+    "agent"
+  ],
+  "license": "MIT",
+  "author": "Dorei Hime <doreihime.cn@gmail.com>",
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.18.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/langkeshuo-ai/dsh-prompt-rewriter.git"
+  },
+  "homepage": "https://github.com/langkeshuo-ai/dsh-prompt-rewriter#readme"
+}

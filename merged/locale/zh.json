@@ -1,6 +1,6 @@
 {
 	"meta": {
 		"title": "提示词增强 · Claude Code 风格",
-		"description": "一体化插件：输入框旁一键增强提示词、提问前澄清引导（Ask Guide）、Claude Code Desktop 风格主题、A2UI 生成式交互界面、统一的模型选择器与持续模式、折叠消息可读性修复，以及 GEB 分形法典 Agent 预设与技能；七个组件可在详情页的「组件开关」里单独关闭或开启。"
+		"description": "一体化插件：输入框旁一键增强提示词、Claude Code Desktop 风格主题、A2UI 生成式交互界面、统一的模型选择器与持续模式、折叠消息可读性修复，以及 GEB 分形法典 Agent 预设与技能；六个组件可在详情页的「组件开关」里单独关闭或开启。提问引导 Ask Guide 已拆分为独立插件 dsh-help-me-to-ask。"
 	}
 }

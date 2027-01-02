@@ -1,15 +1,17 @@
-# Merged bundle patch: ONE row loads Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified + Fold Fix + GEB Preset.
+# Merged bundle patch: ONE row loads Prompt Rewriter + Claude Code Style + A2UI + Continuity Unified + Fold Fix + GEB Preset.
 # The row id stays `dsh-prompt-rewriter` so existing profile config overrides,
 # settings namespaces and the merged Config form keep working after migration.
-# Each component has its own volatile switch (enablePromptRewriter, enableAskGuide,
+# Each component has its own volatile switch (enablePromptRewriter,
 # enableClaudeStyle, enableA2ui, enableContinuity, enableFoldFix, enableGebPreset;
 # default true) so it can be turned off here or from the Components panel without
 # uninstalling the package. GEB Preset is registered programmatically by the
 # merged Host half (ctx.agentPresets.register), so it needs no second row either.
-# Never add a second row for dsh-claude-style / Ask Guide / A2UI / Continuity /
-# dsh-fold-fix / preset-geb here: the merged Host half already calls their
-# apply() or registers the preset and would register the same routes, slots,
-# locale namespaces or preset id twice.
+# Ask Guide is no longer part of this bundle: it ships as the standalone package
+# `dsh-help-me-to-ask` with its own Loader row and bundle patch.
+# Never add a second row for dsh-claude-style / A2UI / Continuity / dsh-fold-fix /
+# preset-geb here: the merged Host half already calls their apply() or registers
+# the preset and would register the same routes, slots, locale namespaces or
+# preset id twice.
 - insert:
     - id: dsh-prompt-rewriter
       name: dsh-prompt-rewriter

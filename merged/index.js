@@ -1,16 +1,18 @@
 /**
  * dsh-prompt-rewriter — merged Host half.
  *
- * One Loader row (`dsh-prompt-rewriter`) loads seven independently maintained
+ * One Loader row (`dsh-prompt-rewriter`) loads six independently maintained
  * components from `components/`:
  *
  *   - Prompt Rewriter  — `components/prompt-rewriter/index.js`
- *   - Ask Guide        — `components/ask-guide/ask-guide-host.js`
  *   - Claude Code Style — `components/claude-style/lib/host/index.js`
  *   - A2UI             — `components/a2ui/lib/index.js`
  *   - Continuity Unified — `components/continuity/lib/index.js`
  *   - Fold Fix          — `components/fold-fix/lib/index.js` (Host no-op; client styles)
  *   - GEB Preset        — `components/geb-preset/index.js` (registers the `geb` agent preset)
+ *
+ * Ask Guide (`dsh-help-me-to-ask`) is a standalone plugin package since
+ * 2.5.0-local.3 and is intentionally not part of this merged bundle.
  *
  * The Config schema is composed from each component's own Config.dict so an
  * upstream component update that adds or removes volatile fields is picked up
@@ -22,7 +24,7 @@
  *
  * Component switches
  * ------------------
- * Seven top-level volatile booleans (`enablePromptRewriter`, `enableAskGuide`,
+ * Six top-level volatile booleans (`enablePromptRewriter`,
  * `enableClaudeStyle`, `enableA2ui`, `enableContinuity`, `enableFoldFix`,
  * `enableGebPreset`; default `true`) let the
  * user turn ONE bundled component off without uninstalling the package. They
@@ -45,7 +47,6 @@
  */
 import z from '@deepseek-ai/schemastery'
 import * as rewriter from './components/prompt-rewriter/index.js'
-import * as askGuide from './components/ask-guide/ask-guide-host.js'
 import * as claudeStyle from './components/claude-style/lib/host/index.js'
 import * as a2ui from './components/a2ui/lib/index.js'
 import * as continuity from './components/continuity/lib/index.js'
@@ -58,14 +59,13 @@ export const name = 'dsh-prompt-rewriter'
 export const inject = [
 	...new Set([
 		...(rewriter.inject ?? []),
-		...(askGuide.inject ?? []),
 		...(claudeStyle.inject ?? []),
 		...(a2ui.inject ?? []),
 		...(continuity.inject ?? []),
 		...(foldFix.inject ?? []),
 		// gebPreset.inject (agentPresets) is deliberately NOT part of the top-level
 		// inject: its child fiber declares it, so a profile without the preset
-		// registry still loads the other six components.
+		// registry still loads the other five components.
 	]),
 ]
 
@@ -89,11 +89,6 @@ const switchDict = {
 		.default(true)
 		.volatile()
 		.description('Component switch — Prompt Rewriter: composer enhance button and /api/prompt-enhance'),
-	enableAskGuide: z
-		.boolean()
-		.default(true)
-		.volatile()
-		.description('Component switch — Ask Guide: pre-answer clarification cards, hooks and settings page'),
 	enableClaudeStyle: z
 		.boolean()
 		.default(true)
@@ -124,7 +119,6 @@ const switchDict = {
 const fieldSources = [
 	['switches', switchDict],
 	['claude-style', claudeStyleConfig?.dict],
-	['ask-guide', askGuide.Config?.dict],
 	['prompt-rewriter', rewriter.Config?.dict],
 	['a2ui', a2uiConfigDict],
 ]
@@ -164,11 +158,10 @@ function switchOn(config, key) {
 	}
 }
 
-/** The seven bundled components and the switch that gates each one. */
+/** The six bundled components and the switch that gates each one. */
 function components() {
 	return [
 		['prompt-rewriter', 'enablePromptRewriter', rewriter],
-		['ask-guide', 'enableAskGuide', askGuide],
 		['claude-style', 'enableClaudeStyle', claudeStyle],
 		['a2ui', 'enableA2ui', a2ui],
 		['continuity', 'enableContinuity', continuity],

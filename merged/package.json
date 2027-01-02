@@ -1,7 +1,7 @@
 {
 	"name": "dsh-prompt-rewriter",
-	"version": "2.5.0-local.2",
-	"description": "All-in-one DeepSeek Harness plugin: Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified + Fold Fix + GEB Preset in one package and one Loader row, with per-component on/off switches.",
+	"version": "2.5.0-local.3",
+	"description": "All-in-one DeepSeek Harness plugin: Prompt Rewriter + Claude Code Style + A2UI + Continuity Unified + Fold Fix + GEB Preset in one package and one Loader row, with per-component on/off switches. Ask Guide is a separate package (dsh-help-me-to-ask).",
 	"type": "module",
 	"icon": "icon.svg",
 	"exports": {
@@ -22,8 +22,6 @@
 		"components/prompt-rewriter/legacy-rules.mjs",
 		"components/prompt-rewriter/intent-first-rules.mjs",
 		"components/prompt-rewriter/workbuddy-rules.mjs",
-		"components/ask-guide/ask-guide-host.js",
-		"components/ask-guide/LICENSE.ask-guide",
 		"components/claude-style/package.json",
 		"components/claude-style/LICENSE",
 		"components/claude-style/README.md",
@@ -65,7 +63,6 @@
 		"components/geb-preset/skills/windows-admin-broker/SKILL.md",
 		"LICENSE",
 		"LICENSE.prompt-rewriter",
-		"LICENSE.ask-guide",
 		"LICENSE.claude-style",
 		"LICENSE.a2ui",
 		"NOTICE.md",
@@ -107,7 +104,6 @@
 		"plugin",
 		"prompt",
 		"prompt-engineering",
-		"ask-guide",
 		"theme",
 		"claude-code",
 		"a2ui",
@@ -164,7 +160,7 @@
 		}
 	},
 	"scripts": {
-		"check": "node --check index.js && node --check client.js && node --check components/prompt-rewriter/index.js && node --check components/ask-guide/ask-guide-host.js && node --check components/claude-style/lib/host/index.js && node --check components/a2ui/lib/index.js && node --check components/continuity/lib/index.js && node --check components/fold-fix/lib/index.js && node --check components/geb-preset/index.js && node --check components/geb-preset/preset.js",
+		"check": "node --check index.js && node --check client.js && node --check components/prompt-rewriter/index.js && node --check components/claude-style/lib/host/index.js && node --check components/a2ui/lib/index.js && node --check components/continuity/lib/index.js && node --check components/fold-fix/lib/index.js && node --check components/geb-preset/index.js && node --check components/geb-preset/preset.js",
 		"test": "node tests/test-merge.mjs && node tests/test-host.mjs",
 		"gate": "node scripts/gate.mjs",
 		"pack": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && npm pack --pack-destination dist"

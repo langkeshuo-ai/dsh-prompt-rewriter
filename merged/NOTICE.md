@@ -1,13 +1,16 @@
 # NOTICE — merged package
 
-`dsh-prompt-rewriter` (merged build, package version `2.5.0-local.1`) combines seven
+`dsh-prompt-rewriter` (merged build, package version `2.5.0-local.3`) combines six
 separately maintained works behind one Loader row. Nothing here
 relicenses the others: each component keeps its own licence and notices.
+
+Ask Guide (`dsh-help-me-to-ask`) is no longer part of this merged bundle since
+`2.5.0-local.3`; it ships as its own package under `components/ask-guide/` with
+its own MIT `LICENSE` and notices.
 
 | Component | Where | Upstream / version | Licence | Notices |
 |---|---|---|---|---|
 | Prompt Rewriter | `components/prompt-rewriter/`, composed into `client.js` | `huaguoxingkong/dsh-prompt-rewriter` fork `1.9.1-dev.1` + local fixes | MIT (`LICENSE.prompt-rewriter`, `LICENSE`) | `NOTICE.prompt-rewriter.md` |
-| Ask Guide / dsh-HelpMe-To-Ask | `components/ask-guide/` | `dsh-help-me-to-ask@1.0.5` custom single-dot build | MIT (`LICENSE.ask-guide`) | `components/ask-guide/LICENSE.ask-guide` |
 | Claude Code Style | `components/claude-style/`, composed into `client.js` + `client.*.js` | `Nwflower/dsh-claude-style@0.24.0` | MIT, **except the Sodium rendering engine** | `LICENSE.claude-style`, `components/claude-style/docs/NOTICE.md`, `components/claude-style/docs/THIRD_PARTY_NOTICES.md` |
 | A2UI | `components/a2ui/`, composed into `client.js` + `client.runtime.js` / `client.streaming.js` / `client.echarts.js` / `client.mermaid.js` | `Geekhyt/dsh-genui-a2ui@0.5.22`, fork `langkeshuo-ai/dsh-genui-a2ui` (`arch-graph`) | MIT (`LICENSE.a2ui`, `components/a2ui/LICENSE`) | `components/a2ui/THIRD_PARTY_NOTICES.md` |
 | Continuity Unified | `components/continuity/`, composed into `client.js` | `guishen101/dsh-codex-continuity@3.0.0-local.6` (local unified fork), embedding `DavidLiu12-code/dsh-model-glance` UI | MIT (`components/continuity/LICENSE`, `components/continuity/LICENSE-MODELGLANCE`) | `components/continuity/NOTICE-UNIFIED.md` |
@@ -38,6 +41,8 @@ split licence above.
 - A2UI: see `components/a2ui/THIRD_PARTY_NOTICES.md` and
   `components/a2ui/LICENSE` (MIT). Its `arch-graph` diagram support is part of
   the `langkeshuo-ai/dsh-genui-a2ui` fork and keeps the same MIT licence.
+- Ask Guide (separate package `dsh-help-me-to-ask`): MIT, Copyright (c) 2026
+  Dorei Hime, see `components/ask-guide/LICENSE`.
 - Continuity Unified: based on `Microqian2th/dsh-codex-effort-slider` (MIT) via
   `guishen101/dsh-codex-continuity`, with the `dsh-model-glance` UI by
   DavidLiu12-code (MIT). See `components/continuity/NOTICE-UNIFIED.md`,

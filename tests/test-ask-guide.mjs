@@ -1,14 +1,19 @@
-// Ask Guide host tests: drift brief update and HTTP admission.
+// Ask Guide standalone package tests: manifest/bundle wiring, client slots,
+// host route/hooks, drift brief update and HTTP admission.
 // Run: node tests/test-ask-guide.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
 
 const dshHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ask-guide-home-'));
 process.env.DSH_HOME = dshHome;
 
-const askGuide = await import('../components/ask-guide/ask-guide-host.js');
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const bundleDir = path.join(repo, 'components', 'ask-guide');
+const askGuide = await import('../components/ask-guide/index.js');
 
 let failures = 0;
 async function test(name, fn) {
@@ -79,6 +84,8 @@ async function callRoute(handler, options) {
 function makeHarness({ config = {}, connection } = {}) {
   let onCreated;
   let routeHandler;
+  let routeDef;
+  const hookEvents = [];
   const logs = [];
   const llmCalls = [];
   const llm = {
@@ -110,6 +117,7 @@ function makeHarness({ config = {}, connection } = {}) {
       };
     },
     on(event, listener) {
+      hookEvents.push(event);
       if (event === 'agent/created') onCreated = listener;
       return () => {};
     },
@@ -119,6 +127,7 @@ function makeHarness({ config = {}, connection } = {}) {
     },
     webServer: {
       register(route) {
+        routeDef = route;
         routeHandler = route.handler;
         return () => {};
       },
@@ -149,7 +158,7 @@ function makeHarness({ config = {}, connection } = {}) {
     ...config,
   });
   askGuide.apply(ctx, resolved);
-  return { ctx, logs, llmCalls, route: routeHandler, fireCreated: (agent) => onCreated({ agent }) };
+  return { ctx, logs, llmCalls, route: routeHandler, routeDef, hookEvents, fireCreated: (agent) => onCreated({ agent }) };
 }
 
 function makeAgent() {
@@ -166,6 +175,126 @@ function makeAgent() {
   };
   return { agent, getPreStep: () => preStep };
 }
+
+await test('standalone package manifest, bundle patch and locale are self-contained', async () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(bundleDir, 'package.json'), 'utf8'));
+  assert.equal(pkg.name, 'dsh-help-me-to-ask');
+  assert.match(pkg.version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u);
+  assert.equal(pkg.dsh?.bundle?.patch, './cordis.patch.yml');
+  assert.equal(pkg.dsh?.client?.platform, 'web');
+  assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-locale'));
+  assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-settings'));
+  for (const file of ['index.js', 'client.js', 'cordis.patch.yml', 'locale/zh.json', 'locale/en.json', 'icon.svg', 'LICENSE', 'README.md', 'CHANGELOG.md']) {
+    assert.ok(fs.existsSync(path.join(bundleDir, file)), 'missing standalone file ' + file);
+  }
+  for (const entry of ['index.js', 'client.js', 'cordis.patch.yml', 'locale/*.json', 'icon.svg', 'LICENSE']) {
+    assert.ok(pkg.files.includes(entry), 'files[] must ship ' + entry);
+  }
+  const cordis = fs.readFileSync(path.join(bundleDir, 'cordis.patch.yml'), 'utf8');
+  const rowIds = [...cordis.matchAll(/- id: (\S+)/gu)].map((match) => match[1]);
+  assert.deepEqual(rowIds, ['dsh-help-me-to-ask'], 'bundle patch inserts exactly its own row');
+  assert.ok(cordis.includes("name: 'dsh-help-me-to-ask'"));
+  assert.ok(!cordis.includes('dsh-prompt-rewriter'), 'standalone patch must not reference the merged row');
+  const zh = JSON.parse(fs.readFileSync(path.join(bundleDir, 'locale', 'zh.json'), 'utf8'));
+  const en = JSON.parse(fs.readFileSync(path.join(bundleDir, 'locale', 'en.json'), 'utf8'));
+  assert.equal(zh.meta.title, '提问引导 Ask Guide');
+  assert.equal(en.meta.title, 'Ask Guide');
+  assert.ok(fs.readFileSync(path.join(bundleDir, 'icon.svg'), 'utf8').trimStart().startsWith('<svg'));
+  assert.ok(fs.readFileSync(path.join(bundleDir, 'LICENSE'), 'utf8').includes('MIT License'));
+  assert.equal(askGuide.name, 'dsh-help-me-to-ask');
+  const keys = Object.keys(askGuide.Config.dict || {});
+  assert.equal(keys.length, 10, 'Ask Guide Config keeps its 10 fields');
+  for (const key of ['enabled', 'triggerMode', 'maxClarifyRounds', 'watchTurns', 'briefConfirm', 'soundAlert', 'brainProvider', 'brainModel', 'brainEffort', 'cardClaimWaitMs']) {
+    assert.ok(keys.includes(key), 'missing Config key ' + key);
+  }
+  const resolved = askGuide.Config({});
+  for (const key of keys) {
+    assert.equal(typeof resolved[key]?.get, 'function', key + ' must stay volatile');
+  }
+});
+
+await test('Ask Guide registers its standalone prefix route and hooks', async () => {
+  const { routeDef, hookEvents } = makeHarness();
+  assert.equal(routeDef?.kind, 'prefix');
+  assert.equal(routeDef?.path, '/dsh-help-me-to-ask');
+  assert.ok(hookEvents.includes('agent/created'));
+  assert.ok(hookEvents.includes('agent/disposed'));
+});
+
+await test('standalone client registers its own slots, config row and locale namespace', async () => {
+  const clientSource = fs.readFileSync(path.join(bundleDir, 'client.js'), 'utf8');
+  let registered;
+  const sandbox = {
+    console,
+    window: { __ModuleLoader__: { load(entry) { registered = entry; } } },
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(clientSource, sandbox);
+  assert.equal(registered?.id, 'dsh-help-me-to-ask');
+  assert.equal(typeof registered.factory, 'function');
+  const anyProxy = new Proxy(function () {}, {
+    get(_target, prop) {
+      if (prop === '__esModule') return true;
+      if (prop === Symbol.toPrimitive) return () => '';
+      return anyProxy;
+    },
+    apply: () => anyProxy,
+    construct: () => anyProxy,
+  });
+  const reactStub = {
+    ...anyProxy,
+    createElement: () => null,
+    createContext: () => ({ Provider: () => null, Consumer: () => null }),
+    forwardRef: (fn) => fn,
+    useCallback: (fn) => fn,
+    useEffect() {},
+    useLayoutEffect() {},
+    useMemo: (fn) => fn(),
+    useRef: (value) => ({ current: value }),
+    useState: (value) => [typeof value === 'function' ? value() : value, () => {}],
+    useSyncExternalStore: (subscribe) => subscribe(),
+    memo: (component) => component,
+  };
+  const requireStub = (id) => (id === 'react' ? reactStub : id === 'react-dom' ? { createPortal: (node) => node } : anyProxy);
+  const plugin = registered.factory(requireStub);
+  assert.deepEqual([...plugin.inject].sort(), ['configForms', 'locale', 'slots']);
+  const slots = [];
+  const locales = [];
+  const configRows = [];
+  const effectErrors = [];
+  const scope = { getSnapshot: () => ({ status: 'ready', writable: true, value: {} }), subscribe: () => () => {}, mutate: async () => true };
+  const ctx = {
+    configForms: { get(rowId) { configRows.push(rowId); return scope; } },
+    locale: {
+      register(ns) { locales.push(ns); return () => {}; },
+      bind() { return (key) => key; },
+    },
+    slots: {
+      inject(_name, factory) { return factory(); },
+      register(meta, component) { slots.push({ meta, component }); return () => {}; },
+    },
+    effect(fn) {
+      try {
+        const dispose = fn();
+        return typeof dispose === 'function' ? dispose : () => {};
+      } catch (error) {
+        effectErrors.push(error);
+        return () => {};
+      }
+    },
+    get() { return undefined; },
+  };
+  plugin.apply(ctx);
+  const bySlot = (name, id) => slots.find((slot) => slot.meta.name === name && slot.meta.id === id);
+  assert.ok(bySlot('conversation.input.dock', 'dsh-help-me-to-ask-pending'), 'clarification card slot missing');
+  assert.ok(bySlot('conversation.input.left', 'dsh-help-me-to-ask-quick'), 'composer quick control slot missing');
+  assert.ok(bySlot('settings.section', 'dsh-help-me-to-ask'), 'settings section slot missing');
+  assert.deepEqual([...new Set(locales)], ['dsh-help-me-to-ask']);
+  assert.ok(configRows.includes('dsh-help-me-to-ask'), 'client must bind to its own config row');
+  assert.ok(!configRows.includes('dsh-prompt-rewriter'), 'client must not bind to the merged row');
+  assert.deepEqual(effectErrors, []);
+});
 
 const validPost = {
   method: 'POST',

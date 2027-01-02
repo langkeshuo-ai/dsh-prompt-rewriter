@@ -85,16 +85,20 @@
 		}
 	},
 	"scripts": {
-		"check": "node --check index.js && node --check client.js",
+		"check": "node --check index.js && node --check client.js && node --check components/ask-guide/index.js && node --check components/ask-guide/client.js",
 		"test": "node tests/test-host.mjs && node tests/test-client.mjs && node tests/test-units.mjs && node tests/test-settings.mjs && node tests/test-ask-guide.mjs",
 		"gate": "node scripts/gate.mjs",
 		"gate:local": "node scripts/gate.mjs --local",
 		"prepublishOnly": "npm run check && npm test && npm run gate",
 		"pack": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && npm pack --pack-destination dist",
 		"build:merged": "node scripts/build-merged.mjs",
-		"check:merged": "node --check merged/index.js && node --check merged/client.js && node --check merged/components/prompt-rewriter/index.js && node --check merged/components/ask-guide/ask-guide-host.js && node --check merged/components/claude-style/lib/host/index.js && node --check merged/components/a2ui/lib/index.js && node --check merged/components/continuity/lib/index.js && node --check merged/components/fold-fix/lib/index.js && node --check merged/components/geb-preset/index.js && node --check merged/components/geb-preset/preset.js",
+		"check:merged": "node --check merged/index.js && node --check merged/client.js && node --check merged/components/prompt-rewriter/index.js && node --check merged/components/claude-style/lib/host/index.js && node --check merged/components/a2ui/lib/index.js && node --check merged/components/continuity/lib/index.js && node --check merged/components/fold-fix/lib/index.js && node --check merged/components/geb-preset/index.js && node --check merged/components/geb-preset/preset.js",
 		"test:merged": "node merged/tests/test-merge.mjs && node merged/tests/test-host.mjs",
 		"pack:merged": "node scripts/build-merged.mjs && node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && npm pack ./merged --pack-destination dist",
-		"gate:merged": "node merged/scripts/gate.mjs"
+		"gate:merged": "node merged/scripts/gate.mjs",
+		"check:ask-guide": "node --check components/ask-guide/index.js && node --check components/ask-guide/client.js",
+		"test:ask-guide": "node tests/test-ask-guide.mjs",
+		"pack:ask-guide": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && npm pack ./components/ask-guide --pack-destination dist",
+		"gate:ask-guide": "node components/ask-guide/scripts/gate.mjs"
 	}
 }

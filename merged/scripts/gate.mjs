@@ -80,7 +80,7 @@ const mustMatchDisk = [
   'package.json', 'index.js', 'client.js', 'cordis.patch.yml', 'locale/zh.json', 'locale/en.json',
   'components/prompt-rewriter/index.js', 'components/prompt-rewriter/legacy-rules.mjs',
   'components/prompt-rewriter/intent-first-rules.mjs', 'components/prompt-rewriter/workbuddy-rules.mjs',
-  'components/ask-guide/ask-guide-host.js', 'components/claude-style/package.json',
+  'components/claude-style/package.json',
   'components/claude-style/lib/host/index.js', 'components/claude-style/lib/host/routes.js',
   'components/claude-style/lib/host/settings.js', 'components/claude-style/lib/host/paths.js',
   'components/claude-style/lib/prices.json', 'components/claude-style/lib/peakrate-catalog.json',
@@ -97,7 +97,7 @@ const mustMatchDisk = [
   'components/geb-preset/skills/geb-engineering/references/geb-manual-mindset.md',
   'components/geb-preset/skills/geb-engineering/references/geb-manual-manifesto.md',
   'components/geb-preset/skills/windows-admin-broker/SKILL.md',
-  'LICENSE', 'LICENSE.claude-style', 'LICENSE.ask-guide', 'LICENSE.prompt-rewriter', 'LICENSE.a2ui',
+  'LICENSE', 'LICENSE.claude-style', 'LICENSE.prompt-rewriter', 'LICENSE.a2ui',
   'NOTICE.md', 'NOTICE.prompt-rewriter.md', 'CHANGELOG.md', 'README.md',
   'docs/MAINTENANCE.md', 'VERSIONING.md',
   'components/claude-style/docs/NOTICE.md', 'components/claude-style/docs/THIRD_PARTY_NOTICES.md',
@@ -186,14 +186,16 @@ check('claude-style component package.json keeps its dsh field', claudePkg.dsh !
 const cordis = fs.readFileSync(`${BUNDLE}/cordis.patch.yml`, 'utf8')
 check('exactly one merged Loader row', (cordis.match(/- id: dsh-prompt-rewriter/g) || []).length === 1)
 check('no standalone claude-style / Ask Guide / A2UI / Continuity / Fold Fix / GEB preset rows', !/- id: (dsh-claude-style|dsh-help-me-to-ask|dsh-genui-a2ui|continuity-unified|dsh-continuity-unified|dsh-fold-fix|preset-geb)/u.test(cordis))
+check('Ask Guide is not bundled as a component file', !names.some((name) => /ask-guide/iu.test(name)))
 check('no @deepseek-ai/dsh-agent-preset row (GEB preset is registered by the merged Host half)', !cordis.includes('@deepseek-ai/dsh-agent-preset'))
 
 const clientSource = fs.readFileSync(`${BUNDLE}/client.js`, 'utf8')
 check('client registers exactly one module', (clientSource.match(/window\.__ModuleLoader__\.load\(/g) || []).length === 1)
 check('client module id is dsh-prompt-rewriter', clientSource.includes("id: 'dsh-prompt-rewriter'"))
-for (const marker of ['const __rewriter = (() => {', 'const __askGuide = (() => {', 'const __claudeStyle = (() => {', 'const __a2ui = (() => {', 'const __continuity = (() => {', 'const __foldFix = (() => {', 'const __gebPreset = { inject: [], apply() {} };']) {
+for (const marker of ['const __rewriter = (() => {', 'const __claudeStyle = (() => {', 'const __a2ui = (() => {', 'const __continuity = (() => {', 'const __foldFix = (() => {', 'const __gebPreset = { inject: [], apply() {} };']) {
   check(`client embeds ${marker}`, clientSource.includes(marker))
 }
+check('client does not embed Ask Guide', !clientSource.includes('__askGuide') && !clientSource.includes('dsh-help-me-to-ask') && !clientSource.includes('enableAskGuide'))
 check('client embeds claude-style markup hooks', clientSource.includes('data-dsh-claude-style'))
 check('client embeds A2UI markup hooks', clientSource.includes('data-a2ui-turn-tail') && clientSource.includes('a2ui_render'))
 check('client embeds Continuity markup hooks', clientSource.includes('/dsh-codex-continuity/api') && clientSource.includes('data-dcc-view'))
@@ -203,11 +205,11 @@ check('continuity locale namespace is tolerated when duplicated', clientSource.i
 check('A2UI plugin-manager settings bind to the merged row id', clientSource.includes('key:`dsh-prompt-rewriter`') && !clientSource.includes('key:`dsh-genui-a2ui`'))
 // Component switches: five gated child fibers + a merged-level switches panel.
 check('client switch layer registers its own locale namespace', clientSource.includes("const __SWITCH_NS = 'dsh-prompt-rewriter.components'"))
-check('client switch layer mounts each component in a child fiber', ['prompt-rewriter', 'ask-guide', 'claude-style', 'a2ui', 'continuity', 'fold-fix', 'geb-preset'].every((label) => clientSource.includes(`ctx.plugin(`) && clientSource.includes(`'${label}'`)) && clientSource.includes('component.apply(childCtx, childConfig)'))
+check('client switch layer mounts each component in a child fiber', ['prompt-rewriter', 'claude-style', 'a2ui', 'continuity', 'fold-fix', 'geb-preset'].every((label) => clientSource.includes(`ctx.plugin(`) && clientSource.includes(`'${label}'`)) && clientSource.includes('component.apply(childCtx, childConfig)'))
 check('client switch layer reacts to synced volatile switches', clientSource.includes('ref.subscribe(') && clientSource.includes('function __switchOn(config, key)'))
 check('client switch layer waits for pending disposal before remounting', clientSource.includes('if (pending.has(label)) continue'))
 check(
-  'client switch panel renders seven toggles for this bundle only',
+  'client switch panel renders six toggles for this bundle only',
   clientSource.includes('function __ComponentsPanel(props)')
     && clientSource.includes("if (!pkg || pkg.name !== 'dsh-prompt-rewriter') return null")
     && clientSource.includes('function __ComponentsCard(props)')
@@ -220,10 +222,11 @@ check(
     && !/name:\s*'plugins\.bundle\.config',\s*key:\s*__SWITCH_ROW_ID/.test(clientSource),
 )
 const hostSource = fs.readFileSync(`${BUNDLE}/index.js`, 'utf8')
-check('host Config declares seven volatile component switches', ['enablePromptRewriter', 'enableAskGuide', 'enableClaudeStyle', 'enableA2ui', 'enableContinuity', 'enableFoldFix', 'enableGebPreset'].every((key) => hostSource.includes(`${key}: z`)) && hostSource.includes('.volatile()'))
+check('host Config declares six volatile component switches', ['enablePromptRewriter', 'enableClaudeStyle', 'enableA2ui', 'enableContinuity', 'enableFoldFix', 'enableGebPreset'].every((key) => hostSource.includes(`${key}: z`)) && hostSource.includes('.volatile()'))
+check('host Config and components drop Ask Guide', !hostSource.includes('enableAskGuide') && !hostSource.includes('askGuide') && !hostSource.includes('components/ask-guide') && !hostSource.includes("'dsh-help-me-to-ask'"))
 check('host switch layer gates components through child fibers', hostSource.includes('ctx.plugin(') && hostSource.includes("loader/volatile-update") && hostSource.includes('component.apply(childCtx, childConfig)'))
 check('host switch layer waits for pending disposal before remounting', hostSource.includes('if (pending.has(label)) continue'))
-check('host switch layer keeps every component switchable by name', ['prompt-rewriter', 'ask-guide', 'claude-style', 'a2ui', 'continuity', 'fold-fix', 'geb-preset'].every((label) => hostSource.includes(`'${label}'`)))
+check('host switch layer keeps every component switchable by name', ['prompt-rewriter', 'claude-style', 'a2ui', 'continuity', 'fold-fix', 'geb-preset'].every((label) => hostSource.includes(`'${label}'`)))
 check('host registers the GEB preset programmatically', hostSource.includes("import * as gebPreset from './components/geb-preset/index.js'") && hostSource.includes("['geb-preset', 'enableGebPreset', gebPreset]") && fs.readFileSync(`${BUNDLE}/components/geb-preset/index.js`, 'utf8').includes('ctx.agentPresets.register(gebPreset)'))
 check('GEB component injects agentPresets in its own child fiber', fs.readFileSync(`${BUNDLE}/components/geb-preset/index.js`, 'utf8').includes("export const inject = ['agentPresets']"))
 check('host keeps agentPresets out of the top-level inject (isolated child fiber)', !/export const inject = \[[^\]]*'agentPresets'/u.test(hostSource))

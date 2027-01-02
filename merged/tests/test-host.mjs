@@ -1,4 +1,4 @@
-// Host smoke test: the merged entry exposes all seven feature sets, composes
+// Host smoke test: the merged entry exposes all six feature sets, composes
 // their Config schemas, registers every host route/hook exactly once, and lets
 // each component be switched off independently.
 // Run: node tests/test-host.mjs
@@ -17,22 +17,23 @@ const plugin = await import('../index.js')
 assert.equal(plugin.name, 'dsh-prompt-rewriter')
 assert.deepEqual(plugin.inject, ['connection', 'webServer', 'agents', 'goals', 'sessionProjections'])
 
-const SWITCHES = ['enablePromptRewriter', 'enableAskGuide', 'enableClaudeStyle', 'enableA2ui', 'enableContinuity', 'enableFoldFix', 'enableGebPreset']
+const SWITCHES = ['enablePromptRewriter', 'enableClaudeStyle', 'enableA2ui', 'enableContinuity', 'enableFoldFix', 'enableGebPreset']
 
 const keys = Object.keys(plugin.Config.dict || {})
 assert.equal(
   keys.length,
-  122,
-  'Config must merge claude-style (91) + ask-guide (10) + prompt-rewriter (12) + a2ui (2) + 7 component switches',
+  111,
+  'Config must merge claude-style (91) + prompt-rewriter (12) + a2ui (2) + 6 component switches',
 )
+assert.ok(!keys.includes('enableAskGuide'), 'Ask Guide switch must be gone from the merged Config')
+for (const key of ['enabled', 'triggerMode', 'maxClarifyRounds', 'watchTurns', 'briefConfirm', 'soundAlert', 'brainProvider', 'brainModel', 'brainEffort', 'cardClaimWaitMs']) {
+  assert.ok(!keys.includes(key), `Ask Guide field ${key} must be gone from the merged Config`)
+}
 for (const key of [
   // Prompt Rewriter
   'useCustomModel', 'enhanceProvider', 'enhanceModel', 'referenceImages', 'referenceFiles',
   'referenceContext', 'shortcutEnabled', 'ruleSet', 'promptStyle', 'promptStructure',
   'referenceProject', 'customRules',
-  // Ask Guide
-  'enabled', 'triggerMode', 'maxClarifyRounds', 'watchTurns', 'briefConfirm', 'soundAlert',
-  'brainProvider', 'brainModel', 'brainEffort', 'cardClaimWaitMs',
   // Claude Code Style
   'brand', 'brandName', 'sodium', 'homeLayout', 'messageActions', 'sessionPanel', 'billingCurrency', 'rewindCheckpoints',
   // A2UI
@@ -43,10 +44,6 @@ for (const key of [
 
 const resolved = plugin.Config({})
 const valueOf = (key) => (typeof resolved[key]?.get === 'function' ? resolved[key].get() : resolved[key])
-assert.equal(valueOf('enabled'), true)
-assert.equal(valueOf('triggerMode'), 'vague')
-assert.equal(valueOf('maxClarifyRounds'), 3)
-assert.equal(valueOf('soundAlert'), true)
 assert.equal(valueOf('brand'), 'claude')
 assert.equal(valueOf('defaultEnabled'), undefined, 'a2ui defaultEnabled is optional')
 assert.equal(valueOf('stateFile'), undefined, 'a2ui stateFile is optional')
@@ -56,11 +53,10 @@ for (const key of SWITCHES) {
 }
 
 const overridden = plugin.Config({
-  enabled: false, brand: 'deepseek', ruleSet: 'intent-first', referenceImages: true, referenceContext: true,
+  brand: 'deepseek', ruleSet: 'intent-first', referenceImages: true, referenceContext: true,
   defaultEnabled: true, stateFile: null, enableA2ui: false, enableContinuity: false, enableFoldFix: false, enableGebPreset: false,
 })
 const overriddenOf = (key) => (typeof overridden[key]?.get === 'function' ? overridden[key].get() : overridden[key])
-assert.equal(overriddenOf('enabled'), false)
 assert.equal(overriddenOf('brand'), 'deepseek')
 assert.equal(overriddenOf('ruleSet'), 'intent-first')
 assert.equal(overriddenOf('referenceImages'), true)
@@ -71,7 +67,6 @@ assert.equal(overriddenOf('enableA2ui'), false)
 assert.equal(overriddenOf('enableContinuity'), false)
 assert.equal(overriddenOf('enableFoldFix'), false)
 assert.equal(overriddenOf('enableGebPreset'), false)
-assert.equal(overriddenOf('enableAskGuide'), true)
 
 // claude-style resolves its shipped JSON/fonts relative to its own package root.
 const { packageRoot } = await import('../components/claude-style/lib/host/paths.js')
@@ -189,7 +184,7 @@ function makeHarness(config, options = {}) {
 
   assert.deepEqual(
     state.fibers.map((fiber) => fiber.name),
-    ['dsh-prompt-rewriter:prompt-rewriter', 'dsh-prompt-rewriter:ask-guide', 'dsh-prompt-rewriter:claude-style', 'dsh-prompt-rewriter:a2ui', 'dsh-prompt-rewriter:continuity', 'dsh-prompt-rewriter:fold-fix', 'dsh-prompt-rewriter:geb-preset'],
+    ['dsh-prompt-rewriter:prompt-rewriter', 'dsh-prompt-rewriter:claude-style', 'dsh-prompt-rewriter:a2ui', 'dsh-prompt-rewriter:continuity', 'dsh-prompt-rewriter:fold-fix', 'dsh-prompt-rewriter:geb-preset'],
     'each component must run in its own child fiber',
   )
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -228,7 +223,6 @@ function makeHarness(config, options = {}) {
     'conn:/api/prompt-enhance/settings',
     'conn:/api/prompt-enhance/context-status',
     'conn:/api/prompt-enhance',
-    'web:prefix:/dsh-help-me-to-ask',
     'web:prefix:/dsh-claude-style',
     'web:exact:/dsh-claude-style/prices',
     'web:exact:/dsh-claude-style/session-cost',
@@ -236,9 +230,8 @@ function makeHarness(config, options = {}) {
     'web:exact:/dsh-codex-continuity/api',
   ]) assert.ok(state.routes.includes(route), `missing route ${route}`)
 
-  for (const hook of ['agent/created', 'agent/disposed']) {
-    assert.ok(state.hooks.includes(hook), `missing Ask Guide hook ${hook}`)
-  }
+  assert.ok(!state.routes.includes('web:prefix:/dsh-help-me-to-ask'), 'merged host must not register Ask Guide routes')
+  assert.ok(!state.hooks.includes('agent/pre-step'), 'merged host must not register Ask Guide pre-step hooks')
   assert.ok(state.hooks.includes('session/disposed'), 'missing A2UI session/disposed hook')
   for (const hook of ['session/event', 'goal/changed', 'agent/created', 'agent/error']) {
     assert.ok(state.hooks.includes(hook), `missing Continuity hook ${hook}`)
@@ -254,7 +247,7 @@ function makeHarness(config, options = {}) {
     assert.ok(state.commands.includes(command), `missing A2UI command ${command}`)
   }
   assert.equal(new Set(state.routes).size, state.routes.length, 'routes must not be registered twice')
-  assert.ok(state.routes.length >= 25, `expected all five host halves to register routes, got ${state.routes.length}`)
+  assert.ok(state.routes.length >= 24, `expected the remaining host halves to register routes, got ${state.routes.length}`)
   assert.equal(state.volatileListeners.length, 1, 'the switch layer must listen for loader/volatile-update once')
 }
 
@@ -268,7 +261,7 @@ function makeHarness(config, options = {}) {
 
   assert.deepEqual(
     state.fibers.map((fiber) => fiber.name),
-    ['dsh-prompt-rewriter:prompt-rewriter', 'dsh-prompt-rewriter:ask-guide', 'dsh-prompt-rewriter:claude-style'],
+    ['dsh-prompt-rewriter:prompt-rewriter', 'dsh-prompt-rewriter:claude-style'],
     'disabled components must not get a fiber',
   )
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -280,7 +273,7 @@ function makeHarness(config, options = {}) {
   assert.ok(!state.hooks.includes('goal/changed'), 'Continuity hooks must be absent when switched off')
   // The remaining three components are untouched.
   assert.ok(state.routes.includes('conn:/api/prompt-enhance/settings'), 'Prompt Rewriter must stay mounted')
-  assert.ok(state.routes.includes('web:prefix:/dsh-help-me-to-ask'), 'Ask Guide must stay mounted')
+  assert.ok(!state.routes.includes('web:prefix:/dsh-help-me-to-ask'), 'Ask Guide must never be mounted by the merged host')
   assert.ok(state.routes.includes('web:prefix:/dsh-claude-style'), 'Claude Style must stay mounted')
   assert.equal(new Set(state.routes).size, state.routes.length, 'routes must not be registered twice')
 }
@@ -289,7 +282,7 @@ function makeHarness(config, options = {}) {
 // 3. Live switches: flipping a volatile switch mounts/disposes child fibers.
 // ---------------------------------------------------------------------------
 {
-  const values = { enablePromptRewriter: true, enableAskGuide: true, enableClaudeStyle: true, enableA2ui: true, enableContinuity: true, enableFoldFix: true, enableGebPreset: true }
+  const values = { enablePromptRewriter: true, enableClaudeStyle: true, enableA2ui: true, enableContinuity: true, enableFoldFix: true, enableGebPreset: true }
   const refs = Object.fromEntries(Object.entries(values).map(([key]) => [key, { get: () => values[key] }]))
   const config = { ...plugin.Config({}), ...refs }
   const { state, ctx } = makeHarness(config)
@@ -352,7 +345,7 @@ function makeHarness(config, options = {}) {
 //    enabled components apply inline, disabled ones are skipped.
 // ---------------------------------------------------------------------------
 {
-  const config = plugin.Config({ enableAskGuide: false })
+  const config = plugin.Config({ enableClaudeStyle: false })
   const state = { routes: [], hooks: [], tools: [] }
   const plain = {
     fiber: { entry: { options: { id: 'dsh-prompt-rewriter', config: {} } } },
@@ -370,7 +363,8 @@ function makeHarness(config, options = {}) {
   }
   plugin.apply(plain, config)
   assert.ok(state.routes.includes('conn:/api/prompt-enhance/settings'), 'inline fallback mounts enabled components')
-  assert.ok(!state.routes.includes('web:prefix:/dsh-help-me-to-ask'), 'inline fallback skips disabled components')
+  assert.ok(!state.routes.includes('web:prefix:/dsh-claude-style'), 'inline fallback skips disabled components')
+  assert.ok(!state.routes.includes('web:prefix:/dsh-help-me-to-ask'), 'inline fallback never mounts Ask Guide')
   assert.ok(state.tools.includes('a2ui_render'), 'inline fallback mounts the other components')
 }
 
@@ -441,5 +435,5 @@ function makeHarness(config, options = {}) {
   assert.match(calls[0].system, /CUSTOM_RULE_MARKER_ONLY/u, 'the configured custom rule must reach the model')
 }
 
-console.log('PASS merged host: Config has 122 fields from seven components + 7 switches; routes, tools, prompts, commands, hooks and the GEB preset register once; each component can be switched off/on live')
+console.log('PASS merged host: Config has 111 fields from six components + 6 switches (no Ask Guide); routes, tools, prompts, commands, hooks and the GEB preset register once; each component can be switched off/on live')
 process.exit(0)
