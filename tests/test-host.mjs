@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 // Resolved from this file, not from the shell: the suite must run from any cwd.
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -11,7 +12,7 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 
 // The session store is overridable so the persisted-log probe can be tested
 // against fixtures instead of the user's real store.
-const SESSION_STORE = path.join(REPO_ROOT, '.tmp', 'pe-session-store');
+const SESSION_STORE = fs.mkdtempSync(path.join(os.tmpdir(), 'pe-session-store-'));
 process.env.DSH_SESSIONS_DIR = SESSION_STORE;
 
 const plugin = await import('../index.js');
@@ -1069,7 +1070,7 @@ await test('settings GET returns the defaults', async () => {
 	});
 });
 
-await test('settings GET also reports the package version and project URL', async () => {
+await test('settings GET reports the package version and no project URL', async () => {
 	// The version comes from the manifest, so a release only bumps package.json; the
 	// page must never carry a hard-coded number.
 	const { ctx, routes } = makeCtx({ llm: fakeLlm({ textParts: ['x'] }) });
@@ -2056,6 +2057,236 @@ await test('the settings route publishes the file policy it enforces', async () 
 	assert.equal(slim.changelog, undefined);
 	assert.equal(slim.fileLimits.textPreviewChars, 6000);
 	assert.equal(slim.values.ruleSet, 'legacy');
+});
+
+await test('client-reported skipped images are added to imagesSkipped', async () => {
+	const offLlm = fakeLlm({ textParts: ['x'] });
+	const offCtx = makeCtx({ llm: offLlm });
+	plugin.apply(offCtx.ctx, { referenceImages: false });
+	const off = await callRoute(enhanceRoute(offCtx.routes), {
+		sessionId: 's1', draft: '看图', images: [], clientImagesSkipped: 2,
+	});
+	assert.equal(off.json.ok, true);
+	assert.equal(off.json.imagesUsed, 0);
+	assert.equal(off.json.imagesSkipped, 2, 'the Host must report images the client could not send');
+
+	const onLlm = fakeLlm({ textParts: ['x'] });
+	const onCtx = makeCtx({ llm: onLlm });
+	onCtx.ctx.attachments = fakeAttachments();
+	plugin.apply(onCtx.ctx, { referenceImages: true });
+	const on = await callRoute(enhanceRoute(onCtx.routes), {
+		sessionId: 's1', draft: '看图', clientImagesSkipped: 1,
+		images: [{ data: PNG_BASE64, mediaType: 'image/png', name: 'a.png' }],
+	});
+	assert.equal(on.json.ok, true);
+	assert.equal(on.json.imagesUsed, 1);
+	assert.equal(on.json.imagesSkipped, 1, 'client-side skips survive an enabled switch');
+});
+
+await test('context-status rejects a traversal sessionId', async () => {
+	const { ctx, routes } = makeCtx({ llm: fakeLlm({ textParts: ['x'] }) });
+	plugin.apply(ctx, {});
+	const route = routeByPath(routes, '/api/prompt-enhance/context-status');
+	const response = await route.fetch(new Request('http://x/api/prompt-enhance/context-status?sessionId=../../escape'));
+	assert.equal(response.status, 400);
+	const body = await response.json();
+	assert.equal(body.ok, false);
+});
+
+await test('the enhancement route rejects a traversal sessionId', async () => {
+	const llm = fakeLlm({ textParts: ['x'] });
+	const { ctx, routes } = makeCtx({ llm });
+	plugin.apply(ctx, {});
+	const result = await callRoute(enhanceRoute(routes), { sessionId: '../../escape', draft: '做个图' });
+	assert.equal(result.json.ok, false);
+	assert.equal(result.json.code, 'BAD_REQUEST');
+	assert.equal(llm.calls.length, 0, 'an invalid session id must not reach the model');
+});
+
+await test('a traversal sessionId cannot read a log outside the session store', async () => {
+	const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'pe-traversal-'));
+	const store = path.join(tempRoot, 'store');
+	fs.mkdirSync(path.join(store, 'ws'), { recursive: true });
+	const outside = path.join(tempRoot, 'escape');
+	fs.mkdirSync(outside, { recursive: true });
+	fs.writeFileSync(path.join(outside, 'session.v4.jsonl'), '{"role":"user"}\n');
+	const previousStore = process.env.DSH_SESSIONS_DIR;
+	process.env.DSH_SESSIONS_DIR = store;
+	try {
+		const { ctx, routes } = makeCtx({ llm: fakeLlm({ textParts: ['x'] }), derived: [] });
+		ctx.sessions = { get: () => ({ id: 's1', deriveMessages: () => [] }) };
+		plugin.apply(ctx, {});
+		const route = routeByPath(routes, '/api/prompt-enhance/context-status');
+		const response = await route.fetch(new Request('http://x/api/prompt-enhance/context-status?sessionId=../../escape'));
+		assert.equal(response.status, 400, 'the traversal id is refused before any filesystem probe');
+	} finally {
+		process.env.DSH_SESSIONS_DIR = previousStore;
+		fs.rmSync(tempRoot, { recursive: true, force: true });
+	}
+});
+
+function rawZstdFrame(payload) {
+	const data = Buffer.isBuffer(payload) ? payload : Buffer.from(payload, 'utf8');
+	const header = Buffer.from([0x28, 0xb5, 0x2f, 0xfd, 0x20, data.length]);
+	const headerValue = 1 | (0 << 1) | (data.length << 3);
+	const block = Buffer.from([headerValue & 0xff, (headerValue >> 8) & 0xff, (headerValue >> 16) & 0xff]);
+	return Buffer.concat([header, block, data]);
+}
+
+await test('persisted zstd probe reads a final row without a trailing newline', async () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pe-zstd-nonl-'));
+	const sessionDir = path.join(root, 'ws', 'session-zstd-nonl');
+	fs.mkdirSync(sessionDir, { recursive: true });
+	fs.writeFileSync(
+		path.join(sessionDir, 'session.v4.jsonl.zstd'),
+		zlib.zstdCompressSync(Buffer.from('{"type":"message","role":"user","text":"hi"}')),
+	);
+	const previousStore = process.env.DSH_SESSIONS_DIR;
+	process.env.DSH_SESSIONS_DIR = root;
+	try {
+		const { ctx, routes } = makeCtx({ llm: fakeLlm({ textParts: ['x'] }), derived: [] });
+		ctx.sessions = { get: () => ({ id: 's1', deriveMessages: () => [] }) };
+		plugin.apply(ctx, {});
+		const route = routeByPath(routes, '/api/prompt-enhance/context-status');
+		const body = await (await route.fetch(new Request(
+			'http://x/api/prompt-enhance/context-status?sessionId=session-zstd-nonl',
+		))).json();
+		assert.equal(body.hasContext, true, 'the last row without a newline still counts');
+	} finally {
+		process.env.DSH_SESSIONS_DIR = previousStore;
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});
+
+await test('persisted zstd probe survives zstd magic bytes inside a compressed payload', async () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pe-zstd-magic-'));
+	const sessionDir = path.join(root, 'ws', 'session-zstd-magic');
+	fs.mkdirSync(sessionDir, { recursive: true });
+	const payload = Buffer.concat([
+		Buffer.from('{"note":"'),
+		Buffer.from([0x28, 0xb5, 0x2f, 0xfd]),
+		Buffer.from('"}\n{"role":"user"}\n'),
+	]);
+	fs.writeFileSync(path.join(sessionDir, 'session.v4.jsonl.zstd'), rawZstdFrame(payload));
+	const previousStore = process.env.DSH_SESSIONS_DIR;
+	process.env.DSH_SESSIONS_DIR = root;
+	try {
+		const { ctx, routes } = makeCtx({ llm: fakeLlm({ textParts: ['x'] }), derived: [] });
+		ctx.sessions = { get: () => ({ id: 's1', deriveMessages: () => [] }) };
+		plugin.apply(ctx, {});
+		const route = routeByPath(routes, '/api/prompt-enhance/context-status');
+		const body = await (await route.fetch(new Request(
+			'http://x/api/prompt-enhance/context-status?sessionId=session-zstd-magic',
+		))).json();
+		assert.equal(body.hasContext, true, 'a payload byte pattern must not split the frame');
+	} finally {
+		process.env.DSH_SESSIONS_DIR = previousStore;
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});
+
+await test('the persisted log probe prefers the newest session version', async () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pe-latest-version-'));
+	const sessionDir = path.join(root, 'ws', 'session-versioned');
+	fs.mkdirSync(sessionDir, { recursive: true });
+	fs.writeFileSync(path.join(sessionDir, 'session.v1.jsonl'), '{"role":"user"}\n');
+	fs.writeFileSync(path.join(sessionDir, 'session.v4.jsonl'), '{"type":"session"}\n');
+	const previousStore = process.env.DSH_SESSIONS_DIR;
+	process.env.DSH_SESSIONS_DIR = root;
+	try {
+		const { ctx, routes } = makeCtx({ llm: fakeLlm({ textParts: ['x'] }), derived: [] });
+		ctx.sessions = { get: () => ({ id: 's1', deriveMessages: () => [] }) };
+		plugin.apply(ctx, {});
+		const route = routeByPath(routes, '/api/prompt-enhance/context-status');
+		const body = await (await route.fetch(new Request(
+			'http://x/api/prompt-enhance/context-status?sessionId=session-versioned',
+		))).json();
+		assert.equal(body.hasContext, false, 'the newest version wins over an older one');
+	} finally {
+		process.env.DSH_SESSIONS_DIR = previousStore;
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});
+
+await test('resolveConfig unwraps volatile { get() } references', async () => {
+	const llm = fakeLlm({ textParts: ['x'] });
+	const derived = [textMessage('user', '旧消息')];
+	const { ctx, routes } = makeCtx({ llm, derived });
+	plugin.apply(ctx, {
+		ruleSet: { get: () => 'intent-first' },
+		referenceContext: { get: () => false },
+	});
+	const result = await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: '写个函数' });
+	assert.equal(result.json.ok, true);
+	assert.equal(result.json.mode, 'plain', 'the volatile context switch is honoured');
+	assert.equal(result.json.ruleSet, 'intent-first', 'the volatile rule selection is honoured');
+	assert.match(onlyCall(llm).system, /You are a prompt editor/u);
+});
+
+await test('ten custom rules at the per-rule cap fit the total length cap', async () => {
+	const { ctx, routes } = makeCtx({ llm: fakeLlm({ textParts: ['x'] }) });
+	const writes = [];
+	ctx.fiber = { entry: { options: { id: 'dsh-prompt-rewriter', config: {} } } };
+	ctx.settings = { update: async (ns, patch) => { writes.push({ ns, patch }); } };
+	ctx.get = ((original) => (name) => (name === 'settings' ? ctx.settings : original(name)))(ctx.get.bind(ctx));
+	plugin.apply(ctx, {});
+	const rules = Array.from({ length: 10 }, (_, index) => ({
+		id: `r${index}`, name: `规则${index}`, body: 'x'.repeat(4000), enabled: true, order: index,
+	}));
+	const route = routeByPath(routes, '/api/prompt-enhance/settings');
+	const response = await route.fetch(new Request('http://x/api/prompt-enhance/settings', {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ customRules: JSON.stringify(rules) }),
+	}));
+	const body = await response.json();
+	assert.equal(body.ok, true, body.message ?? 'ten full-length rules must be accepted');
+	assert.equal(writes.length, 1);
+});
+
+await test('project context redacts URLs, bearer tokens, AWS keys, JWTs and private keys', async () => {
+	const llm = fakeLlm({ textParts: ['x'] });
+	const secretDoc = [
+		'postgres://admin:s3cr3t@db.internal:5432/app',
+		'Authorization: Bearer abcdefghijklmnop1234567890',
+		'AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE',
+		'token: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop',
+		'-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAtest\n-----END RSA PRIVATE KEY-----',
+	].join('\n');
+	const projectFiles = {
+		scopeOf: async () => ({ id: 'scope' }),
+		list: async () => ({ entries: [{ type: 'file', name: 'README.md' }] }),
+		read: async () => ({ text: secretDoc, eof: true }),
+	};
+	const { ctx, routes } = makeCtx({ llm, projectFiles });
+	plugin.apply(ctx, { referenceProject: true });
+	const result = await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: '修复登录问题' });
+	assert.equal(result.json.ok, true);
+	const sent = userTurn(onlyCall(llm));
+	for (const leaked of ['s3cr3t', 'abcdefghijklmnop1234567890', 'AKIAIOSFODNN7EXAMPLE', 'MIIEowIBAAKCAQEAtest', 'eyJhbGciOiJIUzI1NiJ9']) {
+		assert.equal(sent.includes(leaked), false, `secret leaked into prompt: ${leaked}`);
+	}
+	assert.match(sent, /\[redacted/u);
+});
+
+await test('Chinese drafts match project skills and failures return an empty skills list', async () => {
+	const llm = fakeLlm({ textParts: ['x'] });
+	const projectFiles = {
+		scopeOf: async () => ({ id: 'scope' }),
+		list: async () => ({ entries: [{ type: 'file', name: 'README.md' }] }),
+		read: async () => ({ text: '# Demo', eof: true }),
+	};
+	const projectSkills = { list: async () => [{ name: 'doc-tools', description: '处理文档与PDF' }, { name: 'other', description: '数据库操作' }] };
+	const { ctx, routes } = makeCtx({ llm, projectFiles, projectSkills });
+	plugin.apply(ctx, { referenceProject: true });
+	const result = await callRoute(enhanceRoute(routes), { sessionId: 's1', draft: '帮我处理这个文档' });
+	assert.equal(result.json.ok, true);
+	assert.deepEqual(result.json.projectSkills, ['doc-tools']);
+
+	const broken = makeCtx({ llm: fakeLlm({ textParts: ['x'] }) });
+	plugin.apply(broken.ctx, { referenceProject: true });
+	const failed = await callRoute(enhanceRoute(broken.routes), { sessionId: 's1', draft: '处理文档' });
+	assert.deepEqual(failed.json.projectSkills, [], 'an unavailable project context still reports an empty list');
 });
 
 console.log(failures === 0 ? '\nALL HOST TESTS PASSED' : `\n${failures} HOST TEST(S) FAILED`);

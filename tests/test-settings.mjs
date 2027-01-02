@@ -1084,6 +1084,9 @@ await test('the shortcut row fills in when the service registers late', async ()
 	// The host registers it a beat later.
 	late.value = healthy;
 	await new Promise((resolve) => setTimeout(resolve, 200));
+	// The retry interval itself must resolve the newly registered face and schedule
+	// a re-render; no external render is needed to notice the service.
+	assert.equal(state.dirty, true, 'the retry must trigger a state update once the service appears');
 	mounted.rerender();
 
 	assert.equal(binding().children?.[0], 'Ctrl+E', 'the late service must fill the row');

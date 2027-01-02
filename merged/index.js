@@ -181,6 +181,19 @@ export function apply(ctx, config) {
 	const mounted = new Map()
 	const parentEntry = ctx?.fiber?.entry
 
+	const bindEntry = (fiber) => {
+		try {
+			if (!fiber) return
+			if (!fiber.entry && parentEntry) fiber.entry = parentEntry
+			const parentOptions = parentEntry?.options
+			if (fiber.entry && parentOptions) {
+				if (!fiber.entry.options) fiber.entry.options = {}
+				if (typeof parentOptions.id === 'string' && parentOptions.id.length > 0) fiber.entry.options.id = parentOptions.id
+				if (parentOptions.config !== undefined) fiber.entry.options.config = parentOptions.config
+			}
+		} catch {}
+	}
+
 	const mount = (label, component) => {
 		try {
 			if (typeof ctx.plugin === 'function') {
@@ -188,16 +201,17 @@ export function apply(ctx, config) {
 					{
 						name: `${name}:${label}`,
 						inject: component.inject ?? [],
-						apply: (childCtx, childConfig) => component.apply(childCtx, childConfig),
+						apply: (childCtx, childConfig) => {
+							bindEntry(childCtx?.fiber)
+							return component.apply(childCtx, childConfig)
+						},
 					},
 					config,
 				)
 				// The client runtime may not attach the owning Loader entry to
-				// child fibers the way the Host loader does; copy it so component
-				// code reading `ctx.fiber.entry` keeps working.
-				try {
-					if (!fiber.entry && parentEntry) fiber.entry = parentEntry
-				} catch {}
+				// child fibers the way the Host loader does; copy the parent row's
+				// id and config so component code reading `ctx.fiber.entry` works.
+				bindEntry(fiber)
 				mounted.set(label, { fiber })
 				Promise.resolve(fiber).catch((error) => {
 					try {

@@ -191,11 +191,14 @@ if (LOCAL && fs.existsSync(PROFILE)) {
 		// is packed to the same dist/ directory under its own version line. An archived
 		// copy of the same bytes (e.g. under dsh-maintenance/artifacts) is equally valid.
 		const mergedVersion = JSON.parse(fs.readFileSync(`${BUNDLE}/merged/package.json`, 'utf8')).version;
-		const mergedTgz = path.resolve(`${BUNDLE}/dist/dsh-prompt-rewriter-${mergedVersion}.tgz`).replaceAll('\\', '/');
+		const mergedTgzPaths = [
+			path.resolve(`${BUNDLE}/dist/dsh-prompt-rewriter-${mergedVersion}.tgz`),
+			path.resolve(`${BUNDLE}/merged/dist/dsh-prompt-rewriter-${mergedVersion}.tgz`),
+		].map((file) => file.replaceAll('\\', '/'));
 		const fileHash = (file) => (fs.existsSync(file) ? sha(fs.readFileSync(file)) : undefined);
-		const gatedHashes = [tgzPath, mergedTgz].map(fileHash).filter((hash) => hash !== undefined);
+		const gatedHashes = [tgzPath, ...mergedTgzPaths].map(fileHash).filter((hash) => hash !== undefined);
 		const pinnedHash = fileHash(actualPath);
-		const sameArtefact = actual === expected || actual === mergedTgz || (pinnedHash !== undefined && gatedHashes.includes(pinnedHash));
+		const sameArtefact = actual === expected || mergedTgzPaths.includes(actual) || (pinnedHash !== undefined && gatedHashes.includes(pinnedHash));
 		check('profile uses the gated local tarball', sameArtefact, `pinned ${pinned}`);
 	} else {
 		let released;

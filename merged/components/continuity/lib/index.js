@@ -34,16 +34,37 @@ function sendJson(res, status, value) {
   res.end(body)
 }
 
-// DSH 在分发路由前负责认证。带 Origin 的网页请求还须与该实例同源。
-function isOriginAllowed(req) {
-  const origin = req.headers?.origin
-  if (!origin) return true
-  try {
-    const url = new URL(origin)
-    return /^(https?:|app:)$/.test(url.protocol) && url.host === req.headers?.host
-  } catch {
-    return false
+function isLoopbackAddress(address) {
+  if (typeof address !== 'string' || address.length === 0) return false
+  const plain = address.startsWith('::ffff:') ? address.slice('::ffff:'.length) : address
+  return plain === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/u.test(plain)
+}
+
+// DSH 在分发路由前负责认证；没有统一中间件时，这里自己做 loopback + Host + 同源校验。
+function refusalOf(ctx, req) {
+  const connection = typeof ctx?.get === 'function' ? ctx.get('connection') : undefined
+  if (typeof connection?.requestRejection === 'function') {
+    try {
+      const rejected = connection.requestRejection(req)
+      if (rejected !== undefined && rejected !== null) return rejected
+    } catch {
+      return 403
+    }
   }
+  if (!isLoopbackAddress(req?.socket?.remoteAddress)) return 403
+  const headers = req?.headers ?? {}
+  const host = headers.host
+  if (typeof host !== 'string' || host === '' || /[@/?#\\\s]/u.test(host) || !URL.canParse('http://' + host)) return 403
+  const parsedHost = new URL('http://' + host)
+  if (parsedHost.username !== '' || parsedHost.password !== '' || parsedHost.pathname !== '/') return 403
+  const name = parsedHost.hostname
+  if (name !== 'localhost' && name !== '[::1]' && !/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/u.test(name)) return 403
+  const site = headers['sec-fetch-site']
+  if (site !== undefined && site !== 'same-origin' && site !== 'none') return 403
+  const origin = headers.origin
+  if (origin === undefined) return undefined
+  if (!URL.canParse(origin)) return 403
+  return new URL(origin).host === parsedHost.host ? undefined : 403
 }
 
 function readBody(req, limit = MAX_BODY_BYTES) {
@@ -535,7 +556,10 @@ export function apply(ctx) {
   }
 
   async function handleApi(req, res) {
-    if (!isOriginAllowed(req)) return sendJson(res, 403, { ok: false, error: '跨站请求已拒绝' })
+    const refused = refusalOf(ctx, req)
+    if (refused !== undefined && refused !== null) {
+      return sendJson(res, refused, { ok: false, error: refused === 401 ? 'unauthorized' : 'forbidden' })
+    }
     try {
       let input
       if (req.method === 'GET') {

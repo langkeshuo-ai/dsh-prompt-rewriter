@@ -312,13 +312,13 @@ Fold Fix 的源码在 `C:/Users/C/.dsh/bot/workspace/plugins/dsh-fold-fix`（`li
 
 ### 7.4 更新 GEB 预设
 
-GEB 预设的源码在 `C:/Users/C/Documents/deepseek-harness/default-workspace/geb-preset`（`cordis.patch.yml`、`skills/`、`tests/test_bundle_contract.py`）。合并包不再读取它的 `cordis.patch.yml`，而是使用 `components/geb-preset/preset.js` 里的等价 JS 定义。更新步骤：
+GEB 预设的源码在 `C:/Users/C/Documents/deepseek-harness/default-workspace/geb-preset`（`cordis.patch.yml`、`skills/`、`tests/test_bundle_contract.py`）。合并包不再读取它的 `cordis.patch.yml`，而是使用 `components/geb-preset/preset.js` 里的等价 JS 定义。该定义遵循 DSH `v0.3.0-rc.3` 的 workflow 移除迁移指南，不得声明 `@deepseek-ai/dsh-workflow-ptc`、`@deepseek-ai/dsh-tool-workflow`，也不得保留只供它们使用的 `workflowEngine` 隔离。更新步骤：
 
 1. 先按原仓库方式修改并跑 `tests/test_bundle_contract.py`；
 2. 同步到 `components/geb-preset/`：
    - `skills/` 整体复制（5 个 `.md`，每个带行号渲染 < 8192 字符，勿超 pruner 阈值）；
    - `preset.js` 按 `cordis.patch.yml` 的 `config` 逐项更新：`plugins` 子行、`disabled: !!js "…"` 写成 `js("…")`（即 `{ __jsExpr }`），`customSkillDirs` 保持 `[SKILLS_DIR]`（由 `import.meta.url` 推导，不写死路径、不依赖 `DSH_PROFILE_DIR`）；
-   - 若子行数量变化，同步 `merged/tests/test-host.mjs` 的 `geb.plugins.length` 与 `merged/scripts/gate.mjs` 的子行计数（当前 33 个 `name:`，其中顶层 24 行、嵌套 9 行）；
+   - 若子行数量变化，同步 `merged/tests/test-host.mjs` 的 `geb.plugins.length` 与 `merged/scripts/gate.mjs` 的子行计数（当前 31 个 `name:`，其中顶层 24 行、嵌套 7 行）；
 3. 运行完整闭环并更新 `VERSIONING.md` / `CHANGELOG.md`。
 
 > 不要把 GEB 预设改回在 `merged/cordis.patch.yml` 里插 `preset-geb` 行：那样它会成为第二条 Loader 行，无法由「组件开关」的 `enableGebPreset` 控制，也会让「包含的组件」列表多出一行。

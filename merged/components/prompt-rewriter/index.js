@@ -43,7 +43,7 @@ const CUSTOM_RULE_PREFIX = 'custom:';
 const CUSTOM_RULE_MAX = 10;
 const CUSTOM_RULE_NAME_CHARS = 40;
 const CUSTOM_RULE_BODY_CHARS = 4000;
-const CUSTOM_RULES_TEXT_CHARS = 32000;
+const CUSTOM_RULES_TEXT_CHARS = 45000;
 
 /** Whether one stored value names a rule set the pipeline can run. */
 const isRuleSelection = (value) => typeof value === 'string'
@@ -399,8 +399,40 @@ function optionalBoolean(value, fallback) {
  * @param raw - the row config supplied by the Loader.
  * @returns the resolved limits and user preferences.
  */
+function unwrapConfigValue(value) {
+	if (value !== null && typeof value === 'object' && typeof value.get === 'function') {
+		try {
+			return value.get();
+		} catch {
+			return undefined;
+		}
+	}
+	return value;
+}
+
 function resolveConfig(raw) {
-	const config = raw !== null && typeof raw === 'object' ? raw : {};
+	const source = raw !== null && typeof raw === 'object' ? raw : {};
+	const config = {
+		maxDraftChars: unwrapConfigValue(source.maxDraftChars),
+		maxOutputChars: unwrapConfigValue(source.maxOutputChars),
+		maxOutputTokens: unwrapConfigValue(source.maxOutputTokens),
+		timeoutMs: unwrapConfigValue(source.timeoutMs),
+		historyTokenBudget: unwrapConfigValue(source.historyTokenBudget),
+		historyMaxMessages: unwrapConfigValue(source.historyMaxMessages),
+		historyMessageChars: unwrapConfigValue(source.historyMessageChars),
+		enhanceProvider: unwrapConfigValue(source.enhanceProvider),
+		enhanceModel: unwrapConfigValue(source.enhanceModel),
+		useCustomModel: unwrapConfigValue(source.useCustomModel),
+		referenceImages: unwrapConfigValue(source.referenceImages),
+		referenceFiles: unwrapConfigValue(source.referenceFiles),
+		referenceContext: unwrapConfigValue(source.referenceContext),
+		shortcutEnabled: unwrapConfigValue(source.shortcutEnabled),
+		ruleSet: unwrapConfigValue(source.ruleSet),
+		customRules: unwrapConfigValue(source.customRules),
+		promptStyle: unwrapConfigValue(source.promptStyle),
+		promptStructure: unwrapConfigValue(source.promptStructure),
+		referenceProject: unwrapConfigValue(source.referenceProject),
+	};
 	return {
 		maxDraftChars: positiveInteger(config.maxDraftChars, DEFAULTS.maxDraftChars, 200000),
 		maxOutputChars: positiveInteger(config.maxOutputChars, DEFAULTS.maxOutputChars, 200000),
@@ -557,8 +589,12 @@ function resolveRoute(scope, sessionId, config) {
 			}
 		}
 	}
-	const fallback = scope.get('agentDefaultModel')?.currentSelection();
-	return fallback !== null && fallback !== undefined && typeof fallback.provider === 'string' ? fallback : undefined;
+	try {
+		const fallback = scope.get('agentDefaultModel')?.currentSelection();
+		return fallback !== null && fallback !== undefined && typeof fallback.provider === 'string' ? fallback : undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 /**
@@ -727,9 +763,6 @@ function trimNewestFirst(derived, config, budget) {
 // not been reopened has no in-memory log, so anything that asks "does this
 // conversation have history?" must be able to look at the artifact itself.
 
-/** zstd frame magic; the log is written as one independent frame per row. */
-const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
-
 /**
  * Cache of sessionId → { mtimeMs, hasUser }.
  *
@@ -809,9 +842,18 @@ function sessionWorkspaces() {
 	}
 }
 
+const SESSION_ID_RE = /^[A-Za-z0-9._:-]{1,200}$/u;
+
+/** One safe path segment: no separators, no traversal, bounded length. */
+function isSafeSessionId(sessionId) {
+	if (typeof sessionId !== 'string' || sessionId.length === 0 || sessionId.length > 200) return false;
+	if (sessionId === '.' || sessionId === '..' || sessionId.includes('..')) return false;
+	return SESSION_ID_RE.test(sessionId);
+}
+
 /** Locate one session's log file, or undefined. */
 function findSessionLog(sessionId) {
-	if (typeof sessionId !== 'string' || sessionId.length === 0) return undefined;
+	if (!isSafeSessionId(sessionId)) return undefined;
 	// A resolved path is remembered so the workspace walk happens once per session:
 	// the walk reads one directory per workspace, and the composer asks on every mount.
 	const remembered = sessionLogCache.get(sessionId);
@@ -824,16 +866,22 @@ function findSessionLog(sessionId) {
 		}
 	}
 	try {
-		const root = sessionStoreRoot();
+		const root = path.resolve(sessionStoreRoot());
 		for (const workspace of sessionWorkspaces()) {
-			const dir = path.join(root, workspace, sessionId);
+			const dir = path.resolve(root, workspace, sessionId);
+			const relative = path.relative(root, dir);
+			if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) continue;
 			let entries;
 			try {
 				entries = fs.readdirSync(dir);
 			} catch {
 				continue;
 			}
-			const log = entries.find((name) => /^session\.v\d+\.jsonl(\.zstd)?$/u.test(name));
+			const logs = entries
+				.map((name) => ({ name, match: /^session\.v(\d+)\.jsonl(\.zstd)?$/u.exec(name) }))
+				.filter((entry) => entry.match !== null)
+				.sort((a, b) => Number(b.match[1]) - Number(a.match[1]) || a.name.localeCompare(b.name));
+			const log = logs[0]?.name;
 			if (log !== undefined) {
 				const found = path.join(dir, log);
 				rememberSessionLog(sessionId, found);
@@ -872,27 +920,30 @@ function persistedLogHasUser(sessionId) {
 	try {
 		const raw = fs.readFileSync(file);
 		if (file.endsWith('.zstd')) {
-			const starts = [];
 			let at = 0;
-			while ((at = raw.indexOf(ZSTD_MAGIC, at)) >= 0) {
-				starts.push(at);
-				at += ZSTD_MAGIC.length;
-			}
 			let pending = '';
-			for (let i = 0; i < starts.length && !hasUser; i += 1) {
-				const from = starts[i];
-				const to = i + 1 < starts.length ? starts[i + 1] : raw.length;
+			while (at < raw.length && !hasUser) {
+				const end = zstdFrameEnd(raw, at);
+				if (end <= at) break;
 				let chunk;
 				try {
-					chunk = zstdDecompressSync(raw.subarray(from, to)).toString('utf8');
+					chunk = zstdDecompressSync(raw.subarray(at, end)).toString('utf8');
 				} catch {
+					at = end;
 					continue;
 				}
+				at = end;
 				pending += chunk;
 				const cut = pending.lastIndexOf('\n');
 				if (cut < 0) continue;
 				hasUser = logTextHasUser(pending.slice(0, cut));
 				pending = pending.slice(cut + 1);
+			}
+			if (!hasUser && pending.length > 0) hasUser = logTextHasUser(pending);
+			if (!hasUser && at === 0) {
+				try {
+					hasUser = logTextHasUser(zstdDecompressSync(raw).toString('utf8'));
+				} catch {}
 			}
 		} else {
 			hasUser = logTextHasUser(raw.toString('utf8'));
@@ -902,6 +953,44 @@ function persistedLogHasUser(sessionId) {
 	}
 	rememberProbe(sessionId, { mtimeMs: stat.mtimeMs, hasUser });
 	return hasUser;
+}
+
+/** Return the end offset of the zstd frame starting at `start`, or -1. */
+function zstdFrameEnd(raw, start) {
+	if (raw.length - start < 4) return -1;
+	const magic = raw.readUInt32LE(start);
+	if ((magic & 0xfffffff0) === 0x184d2a50) {
+		if (raw.length - start < 8) return -1;
+		const end = start + 8 + raw.readUInt32LE(start + 4);
+		return end <= raw.length ? end : -1;
+	}
+	if (magic !== 0xfd2fb528) return -1;
+	let at = start + 4;
+	if (at >= raw.length) return -1;
+	const descriptor = raw[at];
+	at += 1;
+	const fcsFlag = descriptor >> 6;
+	const singleSegment = (descriptor >> 5) & 1;
+	const checksum = (descriptor >> 2) & 1;
+	const dictFlag = descriptor & 3;
+	if (!singleSegment) at += 1;
+	at += [0, 1, 2, 4][dictFlag];
+	at += fcsFlag === 0 ? (singleSegment ? 1 : 0) : [0, 2, 4, 8][fcsFlag];
+	if (at > raw.length) return -1;
+	for (;;) {
+		if (at + 3 > raw.length) return -1;
+		const header = raw[at] | (raw[at + 1] << 8) | (raw[at + 2] << 16);
+		at += 3;
+		const last = (header & 1) === 1;
+		const type = (header >> 1) & 3;
+		const size = header >> 3;
+		if (type === 3) return -1;
+		at += type === 1 ? 1 : size;
+		if (at > raw.length) return -1;
+		if (last) break;
+	}
+	if (checksum) at += 4;
+	return at <= raw.length ? at : -1;
 }
 
 /** Cheap textual test for a user-authored row in JSONL session text. */
@@ -1044,6 +1133,11 @@ function safeProjectPath(value) {
 }
 function redactProjectText(text) {
 	return String(text ?? '')
+		.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/gu, '[redacted-private-key]')
+		.replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/gu, '[redacted-jwt]')
+		.replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/gu, '[redacted-aws-key]')
+		.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/giu, 'Bearer [redacted]')
+		.replace(/\b([a-z][a-z0-9+.-]*):\/\/([^\s:@/]+):([^\s@/]+)@/giu, '$1://$2:[redacted]@')
 		.replace(/(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{16,})/gu, '[redacted-token]')
 		.replace(/(["'`])(?:password|passphrase|api[_-]?key|access[_-]?token|auth[_-]?token|secret|private[_-]?key)\1\s*:\s*(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^,}\n]+)/giu, '$1[redacted]$1')
 		.replace(/((?:["'`])?[A-Za-z_][A-Za-z0-9_-]*(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)[A-Za-z0-9_-]*(?:["'`])?\s*[:=]\s*)(?:["'][^"']*["']|[^\s,;)}\]]+)/giu, '$1"[redacted]"');
@@ -1053,8 +1147,8 @@ async function collectProjectContext(scope, sessionId, draft, signal) {
   const sessions = scope.get('sessions');
   const workingDirectory = scope.get('workingDirectory');
   const skills = scope.get('skills');
-  if (files === undefined || typeof files.scopeOf !== 'function' || typeof files.list !== 'function' || typeof files.read !== 'function') return { text: '', files: [], truncated: false };
-  if (typeof sessionId !== 'string' || sessionId.length === 0) return { text: '', files: [], truncated: false };
+  if (files === undefined || typeof files.scopeOf !== 'function' || typeof files.list !== 'function' || typeof files.read !== 'function') return { text: '', files: [], skills: [], truncated: false };
+  if (typeof sessionId !== 'string' || sessionId.length === 0) return { text: '', files: [], skills: [], truncated: false };
   try {
     const session = sessions?.get(sessionId);
     const fileScope = await files.scopeOf(sessionId, signal);
@@ -1063,7 +1157,12 @@ async function collectProjectContext(scope, sessionId, draft, signal) {
     const listing = await files.list(fileScope, '.', signal);
     const top = (listing?.entries ?? []).filter((entry) => entry?.type === 'file' && safeProjectPath(entry.name));
     const chosen = top.filter((entry) => PROJECT_ROOT_FILES.has(entry.name)).map((entry) => entry.name);
-    const terms = String(draft).toLowerCase().split(/[^A-Za-z0-9_-]+/u).filter((term) => term.length >= 4);
+    const draftText = String(draft ?? '').slice(0, 2000).toLowerCase();
+    const asciiTerms = draftText.split(/[^A-Za-z0-9_-]+/u).filter((term) => term.length >= 4);
+    const cjkTerms = (draftText.match(/[\u4e00-\u9fff]{2,}/gu) ?? []).flatMap((run) =>
+      run.length <= 4 ? [run] : Array.from({ length: run.length - 1 }, (_, index) => run.slice(index, index + 2)),
+    );
+    const terms = [...new Set([...asciiTerms, ...cjkTerms])].slice(0, 24);
     if (terms.length > 0 && typeof files.search === 'function') {
       const result = await files.search(fileScope, { query: terms.slice(0, 2).join(' '), excludedPaths: ['.git', 'node_modules', 'dist', 'build', 'out', 'coverage', 'target'], includeHidden: false, respectGitignore: true }, signal).catch(() => null);
       for (const match of result?.matches ?? []) {
@@ -1468,8 +1567,17 @@ async function handle(scope, config, request, lifetime, windowCache) {
 	const draft = payload?.draft;
 	if (typeof draft !== 'string' || draft.trim().length === 0) return fail('DRAFT_EMPTY', '先输入需要增强的内容。');
 	if (draft.length > effective.maxDraftChars) return fail('DRAFT_TOO_LONG', `草稿超过 ${effective.maxDraftChars} 字符，请精简后重试。`);
-	const sessionId = typeof payload?.sessionId === 'string' && payload.sessionId.length <= 200 ? payload.sessionId : undefined;
-	const route = resolveRoute(scope, sessionId, effective);
+	const rawSessionId = payload?.sessionId;
+	if (rawSessionId !== undefined && rawSessionId !== null && rawSessionId !== '' && !isSafeSessionId(rawSessionId)) {
+		return fail('BAD_REQUEST', '会话 ID 不合法。');
+	}
+	const sessionId = isSafeSessionId(rawSessionId) ? rawSessionId : undefined;
+	let route;
+	try {
+		route = resolveRoute(scope, sessionId, effective);
+	} catch (error) {
+		return toFailureResponse(error, signal, effective);
+	}
 	if (route === undefined) return fail('NO_MODEL', '当前没有可用的模型选择，请先在输入栏选择一个模型。');
 	try {
 		// Read the log first (synchronous), then resolve the window through the
@@ -1495,7 +1603,8 @@ async function handle(scope, config, request, lifetime, windowCache) {
 		const maxMessageImageBytes = readLimit(imageLimits.maxMessageImageBytes, 10_000_000);
 		const submittedImages = Array.isArray(payload?.images) ? payload.images : [];
 		const images = [];
-		let imagesSkipped = 0;
+		const clientImagesSkipped = Number(payload?.clientImagesSkipped);
+		let imagesSkipped = Number.isFinite(clientImagesSkipped) ? Math.max(0, Math.floor(clientImagesSkipped)) : 0;
 		let imageBytes = 0;
 		if (effective.referenceImages) {
 			imagesSkipped += Math.max(0, submittedImages.length - maxImageCount);
@@ -1716,19 +1825,24 @@ let aboutCache;
 function readPreferences(ctx, config) {
 	const live = ctx.fiber?.entry?.options?.config;
 	const source = live !== null && typeof live === 'object' ? { ...config, ...live } : config;
+	const value = (key) => unwrapConfigValue(source?.[key]);
+	const ruleSet = value('ruleSet');
+	const customRules = value('customRules');
+	const promptStyle = value('promptStyle');
+	const promptStructure = value('promptStructure');
 	return {
-		enhanceProvider: source.enhanceProvider,
-		enhanceModel: source.enhanceModel,
-		useCustomModel: source.useCustomModel === true,
-		referenceImages: source.referenceImages === true,
-		referenceFiles: source.referenceFiles !== false,
-		referenceContext: source.referenceContext !== false,
-		shortcutEnabled: source.shortcutEnabled === true,
-		ruleSet: isRuleSelection(source.ruleSet) ? source.ruleSet : RULE_SET_LEGACY,
-		customRules: typeof source.customRules === 'string' ? source.customRules : DEFAULTS.customRules,
-		promptStyle: isPromptStyle(source.promptStyle) ? source.promptStyle : DEFAULTS.promptStyle,
-		promptStructure: isPromptStructure(source.promptStructure) ? source.promptStructure : DEFAULTS.promptStructure,
-		referenceProject: source.referenceProject === true,
+		enhanceProvider: value('enhanceProvider') ?? '',
+		enhanceModel: value('enhanceModel') ?? '',
+		useCustomModel: value('useCustomModel') === true,
+		referenceImages: value('referenceImages') === true,
+		referenceFiles: value('referenceFiles') !== false,
+		referenceContext: value('referenceContext') !== false,
+		shortcutEnabled: value('shortcutEnabled') === true,
+		ruleSet: isRuleSelection(ruleSet) ? ruleSet : RULE_SET_LEGACY,
+		customRules: typeof customRules === 'string' ? customRules : DEFAULTS.customRules,
+		promptStyle: isPromptStyle(promptStyle) ? promptStyle : DEFAULTS.promptStyle,
+		promptStructure: isPromptStructure(promptStructure) ? promptStructure : DEFAULTS.promptStructure,
+		referenceProject: value('referenceProject') === true,
 	};
 }
 
@@ -1921,7 +2035,11 @@ export function apply(ctx, rawConfig) {
 				methods: ['GET'],
 				requestBody: 'buffered',
 				fetch: (request) => {
-					const sessionId = new URL(request.url).searchParams.get('sessionId') ?? undefined;
+					const rawSessionId = new URL(request.url).searchParams.get('sessionId');
+					const sessionId = rawSessionId === null || rawSessionId === '' ? undefined : rawSessionId;
+					if (sessionId !== undefined && !isSafeSessionId(sessionId)) {
+						return Response.json({ ok: false, error: 'invalid sessionId' }, { status: 400 });
+					}
 					return Response.json({ ok: true, hasContext: sessionHasContext(ctx, sessionId) });
 				},
 			}),

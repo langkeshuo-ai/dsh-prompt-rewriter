@@ -2,6 +2,26 @@
 
 本文件只记录 `merged/` 一体化包的版本。Prompt Rewriter 的上游历史与本地定制日志见仓库根目录 [CHANGELOG.md](../CHANGELOG.md)。
 
+## [2.5.0-local.2] - 2027-01-02
+
+**中文**
+
+### 修复
+
+- 更新 GEB 预设以兼容已移除 workflow 工具的 Host：删除 `workflow-ptc`、`tool-workflow` 和只供它们使用的 `workflowEngine` 隔离；保留 spawn/fork 子代理入口。
+- 增加 Host 注册链回归断言和包门禁，防止工作流工具重新进入 GEB 预设。
+- 修复 Ask Guide 目标漂移简报更新（不再因 WeakSet 抛错而静默跳过），HTTP 路由补同源与 JSON 校验，会话日志探测校验 sessionId 并修正 zstd 末行/帧边界。
+- 修复客户端跳过图片数量不上报、合并包读取 volatile 配置引用与子 fiber Loader entry、Claude Style 分块测试桩，并让 Prompt Rewriter 设置/增强路由在合并包中实际使用非默认配置。
+
+**English**
+
+### Fixed
+
+- Keep the GEB preset compatible with Hosts that removed workflow tools: remove `workflow-ptc`, `tool-workflow`, and their dedicated `workflowEngine` isolation while preserving spawn/fork subagent entries.
+- Add Host registration-path regression coverage and a package gate against reintroducing the retired workflow tools.
+- Fix Ask Guide drift brief updates (no longer swallowed after a WeakSet TypeError), enforce same-origin/JSON admission on its HTTP route, validate session ids on the persisted-log probe, and fix zstd final-row/frame boundary decoding.
+- Fix client-reported skipped image counts, volatile config reference unwrapping and child-fiber Loader entries in the merged bundle, the Claude Style chunk test stub, and make the merged Prompt Rewriter settings/enhance routes actually run with non-default configuration.
+
 ## [2.5.0-local.1] - 2026-12-31
 
 **中文**

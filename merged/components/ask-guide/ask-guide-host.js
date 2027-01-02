@@ -7,8 +7,8 @@
  * 后续消息若出现目标漂移信号，提示更新简报。全部走本地卡片，不额外生成对话 token。
  */
 import z from '@deepseek-ai/schemastery'
-import { appendFile, readFile, stat } from 'node:fs/promises'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { appendFile, open, rename, stat, unlink } from 'node:fs/promises'
+import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -67,6 +67,23 @@ function logPath() {
   return join(dshHome(), 'dsh-help-me-to-ask.log')
 }
 
+const DIAG_MAX_BYTES = 2 * 1024 * 1024
+
+async function appendDiagLine(line) {
+  const file = logPath()
+  try {
+    const info = await stat(file)
+    if (info.size + Buffer.byteLength(line) > DIAG_MAX_BYTES) {
+      const rotated = file + '.1'
+      try {
+        await unlink(rotated)
+      } catch {}
+      await rename(file, rotated).catch(() => {})
+    }
+  } catch {}
+  await appendFile(file, line, 'utf8')
+}
+
 function createDiag(ctx) {
   let queue = Promise.resolve()
   let announced = false
@@ -79,7 +96,7 @@ function createDiag(ctx) {
       return
     }
     queue = queue
-      .then(() => appendFile(logPath(), line, 'utf8'))
+      .then(() => appendDiagLine(line))
       .then(() => {
         if (announced) return
         announced = true
@@ -88,6 +105,19 @@ function createDiag(ctx) {
         } catch {}
       })
       .catch(() => {})
+  }
+}
+
+function writeJsonAtomic(file, value) {
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
+  try {
+    writeFileSync(tmp, JSON.stringify(value), 'utf8')
+    renameSync(tmp, file)
+  } catch (error) {
+    try {
+      unlinkSync(tmp)
+    } catch {}
+    throw error
   }
 }
 
@@ -100,7 +130,7 @@ function createSessionStore(ctx) {
   } catch {}
   const persist = () => {
     try {
-      writeFileSync(file, JSON.stringify(Object.fromEntries([...map.entries()].slice(-300))), 'utf8')
+      writeJsonAtomic(file, Object.fromEntries([...map.entries()].slice(-300)))
     } catch (error) {
       try {
         ctx.logger?.warn?.(`dsh-help-me-to-ask: session store save failed: ${String(error)}`)
@@ -151,7 +181,7 @@ function readOnce() {
 }
 function writeOnce(next) {
   try {
-    writeFileSync(oncePath(), JSON.stringify({ ...next, updatedAt: Date.now() }), 'utf8')
+    writeJsonAtomic(oncePath(), { ...next, updatedAt: Date.now() })
   } catch {}
 }
 function consumeOnce() {
@@ -177,7 +207,7 @@ function isSubagentSession(agent) {
 
 export function apply(ctx, config) {
   const diag = createDiag(ctx)
-  const seen = new WeakSet()
+  const seen = new Set()
   const pendings = new Map()
   const sessions = createSessionStore(ctx)
   const log = (level, message) => {
@@ -284,8 +314,10 @@ async function handlePreStep(ctx, config, seen, pendings, sessions, agent, paylo
     if (turn !== 1 && !onceArmed && store.brief) {
       if (config.watchTurns.get() !== true) return next()
       if (!DRIFT_SIGNAL_RE.test(text)) return next()
-      if (seen.has(agent.session + ':drift:' + String(turn))) return next()
-      seen.add(agent.session + ':drift:' + String(turn))
+      const driftKey = `${sessionId}:drift:${String(turn)}`
+      if (seen.has(driftKey)) return next()
+      if (seen.size >= 500) seen.delete(seen.values().next().value)
+      seen.add(driftKey)
       const updated = await buildBrief(ctx, config, { text, answers: undefined, brief: store.brief, diag, mode: 'drift' })
       if (!updated) return next()
       const outcome = await requestInteraction(ctx, config, pendings, agent, signal, 'brief', { brief: updated, mode: 'drift' }, diag)
@@ -493,9 +525,8 @@ async function getCatalog(ctx, signal) {
       continue // 未激活 / 无可用凭据的 provider 直接跳过
     }
     if (!Array.isArray(models) || models.length === 0) continue
-    const detailed = []
-    for (const model of models.slice(0, 80)) {
-      if (!model?.id) continue
+    const resolved = await mapLimit(models.slice(0, 80), 8, async (model) => {
+      if (!model?.id) return null
       let info = model
       try {
         // 推理档位只能通过 resolveModelInfo 拿到；给单个模型加超时，避免拖慢设置页。
@@ -511,19 +542,34 @@ async function getCatalog(ctx, signal) {
         typeof reasoning?.defaultEffort === 'string' && efforts.some((effort) => effort.id === reasoning.defaultEffort)
           ? reasoning.defaultEffort
           : undefined
-      detailed.push({
+      return {
         provider: provider.id,
         id: model.id,
         name: info?.name ?? model.name ?? model.id,
         description: typeof info?.description === 'string' ? info.description : typeof model.description === 'string' ? model.description : undefined,
         efforts,
         defaultEffort,
-      })
-    }
+      }
+    })
+    const detailed = resolved.filter(Boolean)
     if (detailed.length > 0) groups.push({ provider: provider.id, label: provider.label, models: detailed })
   }
   if (groups.length > 0) catalogCache = { at: now, value: groups }
   return groups
+}
+
+async function mapLimit(items, limit, worker) {
+  const results = new Array(items.length)
+  let next = 0
+  const run = async () => {
+    while (next < items.length) {
+      const index = next
+      next += 1
+      results[index] = await worker(items[index], index)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run))
+  return results
 }
 
 function withTimeout(promise, ms) {
@@ -914,7 +960,16 @@ function serializePending(pending) {
 
 async function handleRoute(ctx, config, pendings, sessions, req, res, diag) {
   try {
-    if (!isLoopback(req)) return sendJson(res, 403, { error: 'loopback only' })
+    const refused = refusalOf(ctx, req)
+    if (refused !== undefined && refused !== null) {
+      return sendJson(res, refused, { ok: false, error: refused === 401 ? 'unauthorized' : 'forbidden' })
+    }
+    if (req.method === 'POST') {
+      const contentType = String(req.headers?.['content-type'] ?? '').split(';')[0].trim().toLowerCase()
+      if (contentType !== 'application/json') {
+        return sendJson(res, 415, { ok: false, error: 'content-type must be application/json' })
+      }
+    }
     const url = new URL(req.url ?? '/', 'http://localhost')
     const path = url.pathname.slice(ROUTE_PREFIX.length) || '/'
 
@@ -1013,16 +1068,27 @@ async function handleRoute(ctx, config, pendings, sessions, req, res, diag) {
     }
     if (req.method === 'GET' && path === '/log') {
       const file = logPath()
+      const limit = clampInt(Number(url.searchParams.get('lines') ?? 200), 1, 5000, 200)
+      const TAIL_BYTES = 512 * 1024
       let size = 0
+      let content = ''
+      let partial = false
       try {
         size = (await stat(file)).size
+        const start = Math.max(0, size - TAIL_BYTES)
+        partial = start > 0
+        const length = size - start
+        const handle = await open(file, 'r')
+        try {
+          const buffer = Buffer.alloc(length)
+          await handle.read(buffer, 0, length, start)
+          content = buffer.toString('utf8')
+        } finally {
+          await handle.close()
+        }
       } catch {}
-      let content = ''
-      try {
-        content = await readFile(file, 'utf8')
-      } catch {}
-      const limit = clampInt(Number(url.searchParams.get('lines') ?? 200), 1, 5000, 200)
       const lines = content.trim().split('\n').filter(Boolean)
+      if (partial && lines.length > 0) lines.shift()
       return sendJson(res, 200, { ok: true, file, size, lines: lines.slice(-limit) })
     }
     return sendJson(res, 404, { ok: false, error: `unknown route ${req.method} ${path}` })
@@ -1062,9 +1128,40 @@ function parseJsonObject(text) {
     return undefined
   }
 }
-function isLoopback(req) {
-  const address = req?.socket?.remoteAddress
-  return address === undefined || address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
+function isLoopbackAddress(address) {
+  if (typeof address !== 'string' || address.length === 0) return false
+  const plain = address.startsWith('::ffff:') ? address.slice('::ffff:'.length) : address
+  return plain === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/u.test(plain)
+}
+
+/**
+ * Same admission rules as the other bundled routes: trust the Host connection
+ * middleware when it exists, otherwise enforce loopback + Host + same-origin.
+ */
+function refusalOf(ctx, req) {
+  const connection = typeof ctx?.get === 'function' ? ctx.get('connection') : undefined
+  if (typeof connection?.requestRejection === 'function') {
+    try {
+      const rejected = connection.requestRejection(req)
+      if (rejected !== undefined && rejected !== null) return rejected
+    } catch {
+      return 403
+    }
+  }
+  if (!isLoopbackAddress(req?.socket?.remoteAddress)) return 403
+  const headers = req?.headers ?? {}
+  const host = headers.host
+  if (typeof host !== 'string' || host === '' || /[@/?#\\\s]/u.test(host) || !URL.canParse(`http://${host}`)) return 403
+  const parsedHost = new URL(`http://${host}`)
+  if (parsedHost.username !== '' || parsedHost.password !== '' || parsedHost.pathname !== '/') return 403
+  const name = parsedHost.hostname
+  if (name !== 'localhost' && name !== '[::1]' && !/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/u.test(name)) return 403
+  const site = headers['sec-fetch-site']
+  if (site !== undefined && site !== 'same-origin' && site !== 'none') return 403
+  const origin = headers.origin
+  if (origin === undefined) return undefined
+  if (!URL.canParse(origin)) return 403
+  return new URL(origin).host === parsedHost.host ? undefined : 403
 }
 function readJsonBody(req, limit = 65536) {
   return new Promise((resolvePromise, rejectPromise) => {

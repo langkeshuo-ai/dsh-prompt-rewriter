@@ -819,8 +819,6 @@ window.__ModuleLoader__.load({
 			// away from this session, and aborting there is exactly what made the
 			// enhancement stop; the request now belongs to the registry and keeps
 			// running until it settles on its own.
-			useEffect(() => () => {}, []);
-
 			const replaceDraft = useCallback(
 				(text, before, rev) => {
 					if (inputActions === undefined || typeof inputActions.insertText !== 'function') return false;
@@ -919,6 +917,15 @@ window.__ModuleLoader__.load({
 		/** Draft as the MODEL should see it: chips become short, path-free markers. */
 		function draftForModel(before, occurrences, commandToken) {
 			let text = before;
+			// Replace attachment chips in the original clipboard coordinates first;
+			// stripping the command prefix shifts every later offset left.
+			const entries = chipEntries(before, occurrences);
+			for (let i = entries.length - 1; i >= 0; i -= 1) {
+				const entry = entries[i];
+				if (entry.offset < 0 || entry.offset + entry.length > before.length) continue;
+				const marker = '[附件' + entry.number + ': ' + shortenAttachmentLabel(entry.label) + ']';
+				text = text.slice(0, entry.offset) + marker + text.slice(entry.offset + entry.length);
+			}
 			// The command chip is composer structure, not prompt text: keep it out of
 			// the model input so a rewrite cannot duplicate or reword it.
 			const commandSpelling = typeof commandToken === 'string'
@@ -926,13 +933,6 @@ window.__ModuleLoader__.load({
 				: '';
 			if (commandSpelling !== '' && text.startsWith(commandSpelling)) {
 				text = text.slice(commandSpelling.length).replace(/^[\s\u3000]+/u, '');
-			}
-			const entries = chipEntries(before, occurrences);
-			for (let i = entries.length - 1; i >= 0; i -= 1) {
-				const entry = entries[i];
-				if (entry.offset < 0 || entry.offset + entry.length > before.length) continue;
-				const marker = '[附件' + entry.number + ': ' + shortenAttachmentLabel(entry.label) + ']';
-				text = text.slice(0, entry.offset) + marker + text.slice(entry.offset + entry.length);
 			}
 			return text;
 		}
@@ -952,7 +952,7 @@ window.__ModuleLoader__.load({
 		// A model may still echo a path it saw in history. Shorten it before the write
 		// rather than letting a disk address land in the prompt. Only absolute paths
 		// with a file extension are matched, so ordinary prose is untouched.
-		const ATTACHMENT_PATH_RE = /@?[A-Za-z]:\\[^\r\n]*?\.[A-Za-z0-9]{2,5}(?=[\s，。；、)}\]"']|$)/gu;
+		const ATTACHMENT_PATH_RE = /@?(?:[A-Za-z]:\\[^\r\n]*?|\\\\[^\s\\]+\\[^\r\n]*?|(?<![A-Za-z0-9:/])\/(?:[^\s/]+\/)+[^\s/]*?)\.[A-Za-z0-9]{2,5}(?=[\s，。；、)}\]"']|$)/gu;
 
 		/** Normalise text before writing so the host can never silently strip it. */
 		function sanitizeForInsert(text) {
@@ -1300,14 +1300,14 @@ window.__ModuleLoader__.load({
 					originRev: rev,
 				});
 				// 兜底看门狗：请求既不返回、也不理会中止时，最多 120 秒把按钮放回可点状态，
-				// 避免 busy 永久卡死（主机侧超时默认 90 秒，见 index.js:1311）。
+				// 避免 busy 永久卡死（主机侧超时默认 90 秒，见 index.js 的 timeoutMs）。
 				const watchdog = setTimeout(() => {
 					const current = taskStore.ensure(sessionId);
 					if (current.controller !== controller) return;
 					// 只负责把状态拉回空闲。这里单独记一条日志：超时被中止时，catch 走的是
 					// 「用户主动暂停」分支（failure 置空），不会写错误日志，于是「请求一直不
 					// 回来」这件事在设置页里就看不见了。带上耗时才能和「状态没清干净」区分。
-					recordEnhanceError('watchdog', t('state.watchdog', { seconds: Math.round(RUN_WATCHDOG_MS / 1000) }), {
+					recordEnhanceError('timeout', t('state.watchdog', { seconds: Math.round(RUN_WATCHDOG_MS / 1000) }), {
 						sessionId,
 						elapsedMs: Date.now() - startedAt,
 						draftChars: before.length,
@@ -1356,7 +1356,7 @@ window.__ModuleLoader__.load({
 							method: 'POST',
 							credentials: 'same-origin',
 							headers: { 'content-type': 'application/json' },
-							body: JSON.stringify({ sessionId, draft: draftForModel(before, occurrencesRef.current, claimTokenRef.current), images: collected.images, files: collectedFiles.files, clientFilesSkipped: collectedFiles.skipped }),
+							body: JSON.stringify({ sessionId, draft: draftForModel(before, occurrencesRef.current, claimTokenRef.current), images: collected.images, clientImagesSkipped: collected.skipped, files: collectedFiles.files, clientFilesSkipped: collectedFiles.skipped }),
 							signal: controller.signal,
 						});
 						const currentBeforeResponse = taskStore.ensure(sessionId);
@@ -1378,7 +1378,12 @@ window.__ModuleLoader__.load({
 							return;
 						}
 
-						const skippedEvidence = (Number(payload?.imagesSkipped) || 0) + (Number(payload?.filesSkipped) || 0);
+						const imagesSkipped = Number(payload?.imagesSkipped) || 0;
+						const filesSkipped = Number(payload?.filesSkipped) || 0;
+						const skippedEvidence = imagesSkipped + filesSkipped;
+						const skippedText = imagesSkipped > 0 && filesSkipped === 0
+							? t('state.imagesSkipped', { count: imagesSkipped })
+							: t('state.evidenceSkipped', { count: skippedEvidence });
 						// `applyResult` is the live delivery path, supplied by whichever composer
 						// is currently mounted for this session. When nobody is mounted it is
 						// undefined and the parked result waits for the remount.
@@ -1408,7 +1413,7 @@ window.__ModuleLoader__.load({
 											: usedRuleSet === 'legacy' ? t('state.status.legacy') : null;
 						taskStore.patch(sessionId, {
 							contextAware: payload?.mode === 'context',
-							announce: skippedEvidence > 0 ? t('state.evidenceSkipped', { count: skippedEvidence }) : (payload?.kind === 'unchanged' ? t('state.unchanged') : null),
+							announce: skippedEvidence > 0 ? skippedText : (payload?.kind === 'unchanged' ? t('state.unchanged') : null),
 							status: statusText,
 						});
 						if (statusText !== null) {
@@ -1870,18 +1875,24 @@ window.__ModuleLoader__.load({
 			// Resolved on every read, never captured: the host may register the service
 			// after this section mounts, and a value captured during render would stay
 			// undefined for the life of the component.
-			const shortcuts = typeof resolveShortcuts === 'function' ? resolveShortcuts() : resolveShortcuts;
+			const resolveFace = useCallback(
+				() => (typeof resolveShortcuts === 'function' ? resolveShortcuts() : resolveShortcuts),
+				[resolveShortcuts],
+			);
+			const shortcuts = resolveFace();
 			const [state, setState] = useState({ keys: '', isDefault: true, revision: undefined });
 			const alive = useRef(false);
 			alive.current = true;
 
 			/** Re-read the resolved binding from the host catalog. */
 			const refresh = useCallback(() => {
-				if (shortcuts === undefined) return;
+				if (!alive.current) return;
+				const face = resolveFace();
+				if (face === undefined) return;
 				try {
-					const snapshot = readSnapshot(shortcuts?.catalog, 'commands');
+					const snapshot = readSnapshot(face?.catalog, 'commands');
 					const row = snapshot.find((entry) => entry?.id === SHORTCUT_ID);
-					const revision = readRevision(shortcuts);
+					const revision = readRevision(face);
 					// The command is not in the host catalog (yet, or at all). Leaving the row
 					// as it stands is correct: nothing is bound, so nothing can be shown.
 					if (row === undefined) return;
@@ -1896,7 +1907,7 @@ window.__ModuleLoader__.load({
 					// A catalog that is not ready yet simply leaves the row showing its last
 					// known value; the host re-renders when it settles.
 				}
-			}, [shortcuts]);
+			}, [resolveFace]);
 
 			/**
 			 * Read the host's CURRENT revision.
@@ -3034,7 +3045,7 @@ window.__ModuleLoader__.load({
 								'settings.rules.custom.defaultName': '我的规则',
 								'settings.rules.custom.bodyRequired': '规则正文不能为空。',
 								'settings.rules.custom.bodyTooLong': '规则正文最多 4000 字符，请精简后再保存。',
-								'settings.rules.custom.containsContract': '正文里不要出现 ENHANCED / UNCHANGED 字样，输出契约由插件自己负责。',
+								'settings.rules.custom.containsContract': '正文里可以提到 ENHANCED / UNCHANGED，输出契约仍由插件自己追加。',
 								'settings.rules.custom.metaLabel': '发给你的 AI 的元提示词',
 								'settings.rules.custom.metaPrompt': '你是「提示词增强规则」生成器。我在用一个 DSH 插件 dsh-prompt-rewriter：它把我输入框里的草稿改写成更完整、更可执行的提示词，再替换回输入框（不发送消息）。插件内置三套规则：①legacy——保守润色，尽量保留原句；②intent-first——先推断草稿真正想要什么，再按目标 / 输入 / 输出 / 约束 / 验收等维度补全，草稿太薄就扩写；③workbuddy——面向代码助手，按提示词工程专家的方式改写代码类需求。插件调用模型时会自己追加输出契约（只输出 ENHANCED 或 UNCHANGED 标签加正文）和上下文说明，这部分你不用写。\n\n请根据下面关于我的信息，生成一套只属于我的增强规则，供插件当规则段使用：\n〔把你的常用任务、技术栈、写作与编程偏好、经常忘记交代的约束、表达习惯贴在这里〕\n\n输出要求：只输出规则正文，不要解释、标题、前言、代码围栏，也不要复述插件的输出契约，但可以写约束条款（例如「任何情况下都要给出改写，不要返回 UNCHANGED」）；用第二人称「你」对改写模型说话；6–14 条，每条一行，总长不超过 4000 字符；必须覆盖：改写目标、必须补齐的信息维度、禁止行为（不许回答草稿、不许编造事实、不许改掉我的硬约束）、草稿已足够完整时怎么办（推荐写成「仍给出一版改写，不要返回 UNCHANGED」）。',
 								'settings.rules.fact.strength': '改写力度',
@@ -3182,7 +3193,7 @@ window.__ModuleLoader__.load({
 								'settings.rules.custom.defaultName': 'My rules',
 								'settings.rules.custom.bodyRequired': 'The rule body cannot be empty.',
 								'settings.rules.custom.bodyTooLong': 'The rule body is limited to 4000 characters.',
-								'settings.rules.custom.containsContract': 'Do not include ENHANCED / UNCHANGED in the body — the plugin owns that contract.',
+								'settings.rules.custom.containsContract': 'The body may mention ENHANCED / UNCHANGED; the plugin still appends its own output contract.',
 								'settings.rules.custom.metaLabel': 'Meta prompt to send to your AI',
 								'settings.rules.custom.metaPrompt': 'You are a generator for a "prompt-enhancement rule set". I use a DSH plugin, dsh-prompt-rewriter: it rewrites the draft in my composer into a fuller, executable prompt and puts it back (it does not send the message). The plugin ships three built-in rule sets: (1) legacy — conservative polish, keeps my wording; (2) intent-first — infers what the draft really wants, then completes it across goal / input / output / constraints / acceptance, expanding thin drafts; (3) workbuddy — prompt-engineering style rewriting for code requests. The plugin appends its own output contract (exactly an ENHANCED or UNCHANGED tag plus body) and context note, so do not write those parts.\n\nUsing the information below about me, produce a rule set that fits only me:\n[paste your common tasks, stack, writing and coding preferences, constraints you keep forgetting, and how you phrase things]\n\nOutput rules: the rule body only — no explanation, headings, preamble or code fences, and do not restate the output contract — but you may add a constraint clause such as "always produce a rewrite, never answer UNCHANGED"; address the rewriting model as "you"; 6–14 rules, one per line, 4000 characters max; cover the rewriting goal, the information you must always fill in, forbidden behaviour (never answer the draft, never invent facts, never drop my hard constraints), and what to do when the draft is already complete (prefer "still produce a rewrite, never answer UNCHANGED").',
 								'settings.rules.fact.strength': 'Rewrite',
@@ -3483,9 +3494,11 @@ window.__ModuleLoader__.load({
 						if (taskStore.hostFiredRecently()) return { ...base, stop: 'host-recent' };
 						if (/^(Shift|Control|Alt|Meta|OS)(Left|Right)?$/u.test(codeOf(event))) return { ...base, stop: 'modifier-only' };
 
-						const target = resolvedBinding();
-						if (target === undefined) return { ...base, stop: 'no-target', target: null };
-
+						const DEFAULT_BINDINGS = [
+							{ code: 'KeyE', modifiers: ['primary'] },
+							{ code: 'KeyE', modifiers: ['primary', 'alt'] },
+						];
+						const face = typeof ctx.get === 'function' ? ctx.get('shortcuts') : ctx.shortcuts;
 						let candidate = fromEvent(event);
 						try {
 							const described = typeof face?.describeBinding === 'function' ? face.describeBinding(candidate) : undefined;
@@ -3493,11 +3506,14 @@ window.__ModuleLoader__.load({
 						} catch {
 							// Keep the symbolic form; `same` compares modifier sets.
 						}
-						const matched = same(candidate, target);
+						const hostTarget = resolvedBinding();
+						const targets = hostTarget === undefined ? DEFAULT_BINDINGS : [hostTarget];
+						const target = targets.find((binding) => same(candidate, binding));
+						const matched = target !== undefined;
 						const hasTrigger = taskStore.activeTrigger() !== undefined;
 						return {
 							...base,
-							target,
+							target: target ?? hostTarget ?? null,
 							candidate,
 							matched,
 							hasTrigger,

@@ -119,7 +119,7 @@ Only **non-image attachments currently in the composer** — attachments from ea
 
 ## Settings
 
-`Settings → Prompt Enhance`. Five switches and two selectors (model, rule set), plus a **custom rules** entry inside the rule-set dropdown, affecting **only this button, never normal sending**.
+`Settings → Prompt Enhance`. Six switches (context, images, files, project files, shortcut, and more) and four selectors (model, rule set, rewrite style, output structure), plus a **custom rules** entry inside the rule-set dropdown, affecting **only this button, never normal sending**.
 
 The settings page no longer shows upstream repository links; the old screenshot has been removed from the package so it cannot document the retired UI.
 
@@ -194,7 +194,7 @@ Fully quit and reopen DSH after host or rule changes. The npm package and upstre
 
 ## Configuration
 
-Every `config` key on the profile plugin line is optional. The first nine are managed by the settings page; the last seven are operational ceilings and are not exposed in the UI.
+Every `config` key on the profile plugin line is optional. The first twelve are managed by the settings page; the last seven are operational ceilings and are not exposed in the UI.
 
 ```yaml
 - id: dsh-prompt-rewriter
@@ -206,9 +206,12 @@ Every `config` key on the profile plugin line is optional. The first nine are ma
     enhanceModel: ""
     ruleSet: legacy            # enhancement rule set: legacy / intent-first / workbuddy
     customRules: "[]"          # user rules as a JSON array string: max 10, 4000 chars each
+    promptStyle: balanced      # rewrite style: balanced / concise / detailed / bugfix / feature / plan
+    promptStructure: auto      # output structure: auto / task-brief / steps / none
     referenceImages: false     # read composer images
     referenceFiles: true       # read composer file contents
     referenceContext: true     # read earlier turns
+    referenceProject: false    # read project files and skills (off by default)
     shortcutEnabled: false     # keyboard shortcut (off by default)
 
     # operational ceilings (not exposed in the UI)
@@ -231,7 +234,7 @@ Every `config` key on the profile plugin line is optional. The first nine are ma
 A few designs worth calling out:
 
 - **Context is budgeted**: injected history is `min(historyTokenBudget, contextWindow × 5%)`, collected newest-first. When a single message exceeds the whole budget, its target length is computed in one proportional step (with up to 4 correction passes for rounding and mixed-script error), then truncated rather than dropped — so "has context" never silently degrades into "no context".
-- **The output budget grows on demand**: a reasoning model shares one output budget between thinking and answering, so a long draft can spend it all on reasoning and leave nothing for the reply. When the run is cut off by that budget, the plugin doubles it and retries (3500 → 7000 → 14000, capped by the model's declared maximum and never above 16000) instead of misreporting truncation as "the model returned nothing".
+- **The output budget grows on demand**: a reasoning model shares one output budget between thinking and answering, so a long draft can spend it all on reasoning and leave nothing for the reply. It starts at the configured `maxOutputTokens` (default 2000, plus 1500 reasoning headroom when the model declares an output cap); when the run is cut off by that budget, the plugin doubles it and retries, capped at `min(declared maximum, 16000)` (or 16000 when undeclared) instead of misreporting truncation as "the model returned nothing".
 - **History is injected as a JSON array**, and the system prompt states explicitly that it is data, not instructions — text inside history can't forge structure.
 - **The image switch is decided by the Host**: the browser uploads composer images unconditionally and the Host decides whether to use them, so a not-yet-loaded setting can't silently disable the feature.
 

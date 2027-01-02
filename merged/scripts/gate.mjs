@@ -228,7 +228,8 @@ check('host registers the GEB preset programmatically', hostSource.includes("imp
 check('GEB component injects agentPresets in its own child fiber', fs.readFileSync(`${BUNDLE}/components/geb-preset/index.js`, 'utf8').includes("export const inject = ['agentPresets']"))
 check('host keeps agentPresets out of the top-level inject (isolated child fiber)', !/export const inject = \[[^\]]*'agentPresets'/u.test(hostSource))
 const gebPresetSource = fs.readFileSync(`${BUNDLE}/components/geb-preset/preset.js`, 'utf8')
-check('GEB preset definition keeps its 33 rows and resolves skills beside itself', (gebPresetSource.match(/name: '(?:@deepseek-ai\/|cordis:group)/gu) || []).length === 33 && gebPresetSource.includes("path.join(path.dirname(fileURLToPath(import.meta.url)), 'skills')") && gebPresetSource.includes("id: 'geb'"))
+check('GEB preset definition keeps its 31 rows and resolves skills beside itself', (gebPresetSource.match(/name: '(?:@deepseek-ai\/|cordis:group)/gu) || []).length === 31 && gebPresetSource.includes("path.join(path.dirname(fileURLToPath(import.meta.url)), 'skills')") && gebPresetSource.includes("id: 'geb'"))
+check('GEB preset excludes retired workflow tools and engine isolation', !gebPresetSource.includes('@deepseek-ai/dsh-workflow-ptc') && !gebPresetSource.includes('@deepseek-ai/dsh-tool-workflow') && !gebPresetSource.includes('workflowEngine'))
 check('GEB skills directory ships all five markdown files', ['geb-engineering/SKILL.md', 'geb-engineering/references/geb-manual-protocol.md', 'geb-engineering/references/geb-manual-mindset.md', 'geb-engineering/references/geb-manual-manifesto.md', 'windows-admin-broker/SKILL.md'].every((rel) => shipped.has(`components/geb-preset/skills/${rel}`)))
 // Chunks are referenced either by the claude-style loader table (`chunk:"..."`)
 // or by A2UI's direct lazy imports (`require.async('./client.runtime.js')`),

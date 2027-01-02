@@ -19,7 +19,7 @@ const arg = (name, fallback) => {
 };
 const pkg = JSON.parse(fs.readFileSync(path.join(BUNDLE, 'package.json'), 'utf8'));
 const VERSION = arg('version', pkg.version);
-const REPO = arg('repo', 'huaguoxingkong/dsh-prompt-rewriter');
+const REPO = arg('repo', (pkg.repository?.url ?? '').replace(/^git\+/, '').replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '') || 'langkeshuo-ai/dsh-prompt-rewriter');
 const REF = arg('ref', 'main');
 const REGISTRY = arg('registry', 'https://registry.npmjs.org');
 const TOKEN = arg('token', process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '');

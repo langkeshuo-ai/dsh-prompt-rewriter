@@ -393,6 +393,7 @@ base.scrollTo = () => {}
 doc.defaultView = base
 let registered
 const chunkRegistrations = new Map()
+const loadedChunks = []
 base.__ModuleLoader__ = {
   load(entry) {
     if (entry.chunk) chunkRegistrations.set(entry.chunk, entry)
@@ -417,7 +418,8 @@ requireStub.async = async (spec) => {
   vm.runInContext(code, base)
   const chunk = chunkRegistrations.get(name)
   assert.equal(chunk?.id, 'dsh-prompt-rewriter', `${name} must register under the merged id`)
-  return chunk.factory()(requireStub)
+  loadedChunks.push(name)
+  return chunk.factory()
 }
 const plugin = registered.factory(requireStub)
 assert.equal(plugin.name, 'dsh-prompt-rewriter')
@@ -430,6 +432,11 @@ const slots = []
 const locales = []
 const configRows = []
 const effectErrors = []
+const runtimeErrors = []
+const originalConsoleError = console.error
+console.error = (...args) => {
+  runtimeErrors.push(args.map((arg) => (arg instanceof Error ? arg.message : String(arg))).join(' '))
+}
 const form = {
   id: 'dsh-prompt-rewriter',
   snapshot: { status: 'ready', writable: true, values: {} },
@@ -524,6 +531,17 @@ assert.equal(typeof modelSlot.inject, 'function', 'Continuity model slot must in
 assert.deepEqual([...new Set(locales)].sort(), ['dsh-help-me-to-ask', 'dsh-prompt-rewriter.components', 'modelGlance', 'prompt-enhance'])
 assert.deepEqual([...new Set(configRows)], ['dsh-prompt-rewriter'], 'every config form must bind to the merged row id')
 assert.deepEqual(effectErrors, [], 'no effect callback threw')
+for (const name of [
+  'client.ban.js', 'client.chatSend.js', 'client.composerMarkdown.js', 'client.contextStats.js',
+  'client.mascot.js', 'client.search.js', 'client.settings.js', 'client.turnNav.js',
+]) {
+  assert.ok(loadedChunks.includes(name), `Claude Style feature chunk ${name} must be loaded`)
+}
+assert.deepEqual(
+  runtimeErrors.filter((line) => /dsh-claude-style|hands back no body|exports no install/u.test(line)),
+  [],
+  'every Claude Style feature chunk must load and install without a runtime error',
+)
 assert.notEqual(body.getAttribute('data-dsh-claude-style'), null, 'claude-style apply claimed the page')
 
 // A standalone Ask Guide still mounted in the same profile (ds-bot bundles one)
@@ -755,6 +773,12 @@ assert.deepEqual(effectErrors, [], 'duplicate modelGlance locale must be handled
   assert.deepEqual(switchErrors, [], 'no component threw while switching')
 }
 
+console.error = originalConsoleError
+assert.deepEqual(
+  runtimeErrors.filter((line) => /dsh-claude-style|hands back no body|exports no install/u.test(line)),
+  [],
+  'no Claude Style feature chunk failed during any apply',
+)
 console.log('PASS merged client factory: Prompt Rewriter + Ask Guide + Claude Code Style + A2UI + Continuity Unified + Fold Fix + GEB preset load from one module')
 console.log('PASS merged component switches: each bundled component runs in its own child fiber and can be switched off/on live')
 console.log('PASS merged package: one Loader row, one config form, chunks and licences shipped')

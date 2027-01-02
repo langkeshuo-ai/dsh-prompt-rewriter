@@ -2,7 +2,7 @@
 
 本文件只管 `merged/` 一体化包。组件自身的版本由各自文件决定，构建脚本会在每次构建时打印并在下表登记。
 
-## 当前登记（`2.5.0-local.1`）
+## 当前登记（`2.5.0-local.2`）
 
 | 组件 | 版本 | 版本来源 | 位置 |
 |---|---|---|---|
@@ -13,7 +13,7 @@
 | Continuity Unified | `3.0.0-local.6` | `components/continuity/package.json` | `components/continuity/`（本地统一 fork `dsh-maintenance/vendor/dsh-codex-continuity-unified`，内嵌 ModelGlance UI） |
 | Fold Fix | `0.0.2` | `components/fold-fix/package.json` | `components/fold-fix/`（来自 `C:/Users/C/.dsh/bot/workspace/plugins/dsh-fold-fix` 快照，纯客户端样式） |
 | GEB Preset | `1.0.0` | `components/geb-preset/preset.js`（源 `@local/dsh-geb-preset@1.0.0`） | `components/geb-preset/`（预设定义 + `skills/`，Host 程序化注册） |
-| 合并包 | `2.5.0-local.1` | `merged/package.json` | `merged/` |
+| 合并包 | `2.5.0-local.2` | `merged/package.json` | `merged/` |
 
 ## 合并包版本规则
 

@@ -605,7 +605,7 @@ await test('posts the draft and replaces it in place without sending', async () 
 	assert.equal(enhanceCalls()[0].url, '/api/prompt-enhance');
 	assert.equal(enhanceCalls()[0].init.method, 'POST');
 	assert.equal(enhanceCalls()[0].init.credentials, 'same-origin');
-	assert.deepEqual(enhanceCalls()[0].body, { sessionId: helper.props.sessionId, draft: '做个图', images: [], files: [], clientFilesSkipped: 0 });
+	assert.deepEqual(enhanceCalls()[0].body, { sessionId: helper.props.sessionId, draft: '做个图', images: [], clientImagesSkipped: 0, files: [], clientFilesSkipped: 0 });
 	assert.equal(helper.writes.length, 1);
 	assert.equal(helper.writes[0].text, '请绘制一张折线图，含坐标轴与图例。');
 	assert.deepEqual(helper.writes[0].span, { start: 0, end: 3, draftRev: 7 });
@@ -956,7 +956,7 @@ await test('a failure shows its reason on screen, not only in title', async () =
 	const button = findButton(tree);
 	assert.match(String(tipOf(tree)), /凭据缺失/u, '失败原因出现在悬停气泡里');
 	assert.match(String(button.props['aria-label']), /凭据缺失/u, '无障碍名称同步带原因');
-	assert.equal(flatten(tree).some((node) => node.props?.className === 'dsh-pe_notice'), false, '错误原因不应直接行内显示');
+	assert.equal(flatten(tree).some((node) => node.props?.className === 'dsh-pe_notice'), false, 'no inline notice class is rendered');
 	assert.match(source, /\.dsh-pe_tip\{[\s\S]{0,500}?font-size:11px/u, '错误窗口使用小字');
 	const hidden = flatten(tree).find((node) => node.props?.className === 'dsh-pe_sr');
 	assert.ok(hidden !== undefined, '读屏播报仍然保留');
@@ -1103,6 +1103,7 @@ await test('disabled image reference skips reading image bytes', async () => {
 	await sleep(0);
 	assert.equal(reads, 0, 'disabled image reference must not read bytes');
 	assert.deepEqual(enhanceCalls()[0].body.images, []);
+	assert.equal(enhanceCalls()[0].body.clientImagesSkipped, 1, 'the skipped image count must reach the Host');
 	conversationServiceStub = undefined;
 });
 
@@ -1388,8 +1389,18 @@ await test('an UNCHANGED answer shows one floating status, never the old inline 
 	findButton(mounted.tree).props.onClick();
 	await sleep(0);
 	const nodes = flatten(mounted.rerender().tree);
-	assert.ok(nodes.some((node) => node.props?.className === 'dsh-pe_status'), 'the floating status is present');
-	assert.equal(nodes.some((node) => node.props?.className === 'dsh-pe_notice'), false, 'the inline notice must not double up and stretch the row');
+	const statusNodes = nodes.filter((node) => node.props?.className === 'dsh-pe_status');
+	assert.equal(statusNodes.length, 1, 'exactly one floating status line is rendered');
+	assert.match(textOf(statusNodes[0]), /state\.status\.unchanged/u, 'and it carries the unchanged verdict');
+});
+
+await test('every enhance error stage has a label in both dictionaries', async () => {
+	const stages = new Set([...source.matchAll(/recordEnhanceError\('([a-z]+)'/gu)].map((match) => match[1]));
+	assert.ok(stages.size >= 3, 'the error logger records several stages');
+	for (const stage of stages) {
+		const occurrences = source.split(`'settings.log.stage.${stage}':`).length - 1;
+		assert.equal(occurrences, 2, `settings.log.stage.${stage} must exist in zh and en`);
+	}
 });
 
 await test('every string the UI asks for exists in both dictionaries', async () => {
@@ -1515,6 +1526,28 @@ await test('the shortcut runs the same handler the button click runs', async () 
 	command.run();
 	await sleep(0);
 	assert.equal(enhanceCalls().length, 1, 'the shortcut must trigger an enhancement');
+});
+
+await test('the keyboard fallback normalises a binding through the host face', async () => {
+	requests.length = 0;
+	nextResponse = { body: { ok: true, text: '增强结果', mode: 'plain' } };
+	settingsPayload = { ok: true, values: { referenceContext: true, referenceImages: false, useCustomModel: false, shortcutEnabled: true, enhanceProvider: '', enhanceModel: '' } };
+	const registrations = installPlugin();
+	const helper = makeHelpers({ draft: '草稿' });
+	const mounted = mountComponent(composerRegistration(registrations).component, helper.props);
+	await sleep(0);
+	mounted.rerender();
+	await sleep(450);
+	const listener = globalThis.__peKeyListeners.find((entry) => entry.type === 'keydown');
+	assert.ok(listener, 'the fallback keydown listener is registered');
+	let prevented = false;
+	listener.handler({
+		code: 'KeyE', key: 'E', ctrlKey: true, shiftKey: true, altKey: false, metaKey: false,
+		defaultPrevented: false, preventDefault() { prevented = true; },
+	});
+	await sleep(0);
+	assert.equal(prevented, true, 'the normalised chord is claimed');
+	assert.equal(enhanceCalls().length, 1, 'the fallback shortcut fires the enhancement');
 });
 
 await test('the shortcut is inert while the switch is off', async () => {
@@ -1875,14 +1908,19 @@ await test('images are read from the action face when the service is absent', as
 	settingsPayload = previousSettings;
 });
 
-await test('an unreadable attachment is reported instead of dropped silently', async () => {
-	// Neither owner answers: the run still completes, but the skip count must reach the
-	// user through the existing notice rather than vanishing.
+await test('an unreadable composer image is counted in the request and surfaced', async () => {
+	// The client cannot read the image: the run still completes, but the skip count
+	// must reach the Host (so imagesSkipped is not silently 0) and the user.
 	requests.length = 0;
-	nextResponse = { body: { ok: true, text: '增强结果', mode: 'plain' } };
+	nextResponse = { body: { ok: true, text: '增强结果', mode: 'plain', imagesSkipped: 1 } };
 	conversationServiceStub = undefined;
 	const registrations = installPlugin();
 	const helper = makeHelpers({ draft: '看图', draftRev: 5, attachmentIds: ['att-1'] });
+	helper.props.inputActions.resolveDraftAttachments = () => [{
+		kind: 'image',
+		id: 'att-1',
+		file: { name: 'broken.png', type: 'image/png', arrayBuffer: async () => { throw new Error('unreadable'); } },
+	}];
 	const mounted = mountComponent(composerRegistration(registrations).component, helper.props);
 	await sleep(0);
 	findButton(mounted.rerender().tree).props.onClick();
@@ -1890,11 +1928,37 @@ await test('an unreadable attachment is reported instead of dropped silently', a
 
 	const body = enhanceCalls()[0].body;
 	assert.equal(body.images.length, 0, 'no bytes can be read');
-	// The component turns its local skip count into the visible notice.
+	assert.equal(body.clientImagesSkipped, 1, 'the skipped image count must be sent to the Host');
 	const tree = mounted.rerender().tree;
-	const notice = flatten(tree).find((n) => n.props?.className === 'dsh-pe_notice');
-	const announced = flatten(tree).find((n) => n.props?.className === 'dsh-pe_sr');
-	assert.ok(notice !== undefined || announced !== undefined, 'the skip must be surfaced somewhere');
+	const sr = flatten(tree).find((n) => n.props?.className === 'dsh-pe_sr');
+	assert.ok(sr !== undefined, 'screen-reader status exists');
+	assert.match(textOf(sr), /state\.imagesSkipped/u, 'the skipped image is announced');
+	assert.match(textOf(sr), /"count":1/u, 'and carries the skipped count');
+});
+
+await test('images skipped because the switch is off are counted in the request', async () => {
+	requests.length = 0;
+	const previousSettings = settingsPayload;
+	settingsPayload = { ok: true, values: { referenceContext: true, referenceImages: false, referenceFiles: false } };
+	nextResponse = { body: { ok: true, text: '增强结果', mode: 'plain', imagesSkipped: 1 } };
+	conversationServiceStub = undefined;
+	const registrations = installPlugin();
+	const helper = makeHelpers({ draft: '看图', draftRev: 5, attachmentIds: ['off-1'] });
+	helper.props.inputActions.resolveDraftAttachments = () => [{
+		kind: 'image',
+		id: 'off-1',
+		file: { name: 'a.png', type: 'image/png', arrayBuffer: async () => new Uint8Array([1]).buffer },
+	}];
+	const mounted = mountComponent(composerRegistration(registrations).component, helper.props);
+	await sleep(0);
+	findButton(mounted.rerender().tree).props.onClick();
+	await sleep(0);
+	const body = enhanceCalls()[0].body;
+	assert.equal(body.images.length, 0, 'disabled image reference must not send bytes');
+	assert.equal(body.clientImagesSkipped, 1, 'the disabled switch must still report the skipped image');
+	const sr = flatten(mounted.rerender().tree).find((n) => n.props?.className === 'dsh-pe_sr');
+	assert.match(textOf(sr), /state\.imagesSkipped/u);
+	settingsPayload = previousSettings;
 });
 
 // ---------------------------------------------------------------------------
@@ -2168,6 +2232,26 @@ await test('a claimed command is never dropped by a whole-draft write', async ()
 	assert.equal(helper.writes.length, 1, 'the ranged write still lands');
 });
 
+await test('a claimed command keeps attachment chip markers at the right offsets', async () => {
+	const typed = '帮我分析这份课件';
+	const disk = '@D:\\project\\超表面逆向设计\\课件\\电磁仿真基础及Python接口课件.pdf';
+	const draft = COMMAND_TOKEN + disk + typed;
+	requests.length = 0;
+	const helper = makeHelpers({
+		draft,
+		phase: 'claimed',
+		claim: { name: 'plan', token: COMMAND_TOKEN },
+		occurrences: [chip(COMMAND_TOKEN.length, disk)],
+	});
+	await runRewrite(helper);
+	const post = requests.find((request) => request.body !== null && request.body.draft !== undefined);
+	assert.ok(post, 'the enhancement POST exists');
+	assert.equal(post.body.draft.startsWith(COMMAND_SPELLING), false, 'the command stays out of the model input');
+	assert.match(post.body.draft, /^\[附件1: 电磁仿真基础及Python接口课件\.pdf\]/u, 'the chip marker lands at the start after command removal');
+	assert.ok(post.body.draft.endsWith(typed), 'the typed request survives intact');
+	assert.equal(/[A-Za-z]:\\/u.test(post.body.draft), false, 'no disk path leaks into the model input');
+});
+
 // ---- Attached files: no disk paths in the rewrite --------------------------
 const DISK_A = '@D:\\project\\超表面逆向设计\\课件\\电磁仿真基础及Python接口课件.pdf';
 const DISK_B = '@D:\\project\\超表面逆向设计\\课件\\智能算法驱动的光学设计与应用(前两天课件)打开密码{{PASSWORD_mue3qo8b}}';
@@ -2189,6 +2273,21 @@ await test('attached file paths never reach the model', async () => {
 	// Short names are kept: a password written into a file name is useful evidence.
 	assert.match(post.body.draft, /电磁仿真基础及Python接口课件\.pdf/u);
 	assert.match(post.body.draft, /打开密码/u, 'the file-name hint survives');
+});
+
+await test('POSIX and UNC paths in the model output are shortened before writing', async () => {
+	nextResponse = {
+		body: { ok: true, text: '看 /home/user/secret.txt 和 \\\\server\\share\\report.md 与 /Users/a/b.md。', mode: 'plain' },
+	};
+	const registrations = installPlugin();
+	const helper = makeHelpers({ draft: '草稿' });
+	const mounted = mountComponent(composerRegistration(registrations).component, helper.props);
+	await sleep(0);
+	findButton(mounted.rerender().tree).props.onClick();
+	await sleep(0);
+	await sleep(0);
+	assert.equal(helper.writes.length, 1);
+	assert.equal(helper.writes[0].text, '看 secret.txt 和 report.md 与 b.md。');
 });
 
 await test('a leaked disk path in the model output is shortened before writing', async () => {

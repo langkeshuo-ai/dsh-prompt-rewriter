@@ -87,15 +87,15 @@ assert.equal(
 // child registered (routes/hooks/tools/... only append, so truncating to the
 // length recorded at mount time is enough for this test).
 // ---------------------------------------------------------------------------
-function makeHarness(config) {
+function makeHarness(config, options = {}) {
   const state = {
-    routes: [], hooks: [], tools: [], promptSections: [], skills: [], commands: [],
+    routes: [], routeDefs: [], hooks: [], tools: [], promptSections: [], skills: [], commands: [],
     fibers: [], volatileListeners: [], disposeEffects: [],
     presets: [], unregisteredPresets: [],
   }
   const ctx = {
     fiber: { entry: { options: { id: 'dsh-prompt-rewriter', config: {} } } },
-    connection: { fetch: { register: (route) => { state.routes.push(`conn:${route.path}`); return () => {} } } },
+    connection: { fetch: { register: (route) => { state.routes.push(`conn:${route.path}`); state.routeDefs.push(route); return () => {} } } },
     webServer: { register: (route) => { state.routes.push(`web:${route.kind}:${route.path}`); return () => {} } },
     effect(fn) { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
     agentPresets: {
@@ -149,9 +149,13 @@ function makeHarness(config) {
         if (typeof dispose === 'function') disposers.push(dispose)
         return typeof dispose === 'function' ? dispose : () => {}
       }
+      childCtx.inject = (_names, callback) => callback(childCtx)
       const fiber = {
         name: spec?.name,
         disposed: false,
+        ...(options.childEntry
+          ? { entry: { options: { id: `include:${spec?.name ?? 'child'}`, config: { stale: true } } } }
+          : {}),
         dispose() {
           if (fiber.disposed) return
           fiber.disposed = true
@@ -164,6 +168,7 @@ function makeHarness(config) {
         },
       }
       state.fibers.push(fiber)
+      if (options.childEntry) childCtx.fiber = fiber
       try {
         spec.apply(childCtx, cfg)
       } catch (error) {
@@ -194,6 +199,23 @@ function makeHarness(config) {
   assert.equal(geb.name, 'GEB 分形法典')
   assert.equal(geb.order, 6)
   assert.equal(geb.plugins.length, 24, 'GEB preset keeps all 24 child rows')
+  const delegation = geb.plugins.find((row) => row.id === 'delegation')
+  assert.ok(delegation, 'GEB preset keeps its delegation group')
+  assert.deepEqual(
+    delegation.config.map((row) => row.id),
+    ['tool-subagent-control', 'tool-subagent', 'tool-subagent-fork'],
+    'selected GEB presets must only load delegation tools shipped by the current Host',
+  )
+  assert.deepEqual(
+    delegation.config.filter((row) => row.name === '@deepseek-ai/dsh-tool-subagent').map((row) => [row.config?.provider, row.config?.toolName]),
+    [['spawn', 'subagent'], ['fork', 'subagent_fork']],
+    'the supported spawn and fork delegation entry points must stay configured',
+  )
+  assert.equal(
+    delegation.isolate?.workflowEngine,
+    undefined,
+    'the retired workflow engine must not be isolated into the delegation group',
+  )
   const skillRow = geb.plugins.find((row) => row.id === 'skill-filesystem')
   const skillsDir = skillRow?.config?.customSkillDirs?.[0]
   assert.equal(skillsDir, path.join(root, 'components', 'geb-preset', 'skills'), 'GEB skills resolve inside the merged package')
@@ -350,6 +372,73 @@ function makeHarness(config) {
   assert.ok(state.routes.includes('conn:/api/prompt-enhance/settings'), 'inline fallback mounts enabled components')
   assert.ok(!state.routes.includes('web:prefix:/dsh-help-me-to-ask'), 'inline fallback skips disabled components')
   assert.ok(state.tools.includes('a2ui_render'), 'inline fallback mounts the other components')
+}
+
+// ---------------------------------------------------------------------------
+// 5. Prompt Rewriter reads its real merged config through a child fiber whose
+//    own Loader entry carries a different id/config.
+// ---------------------------------------------------------------------------
+{
+  const customRules = JSON.stringify([{ id: 'c1', name: '我的规则', body: 'CUSTOM_RULE_MARKER_ONLY', enabled: true, order: 0 }])
+  const config = plugin.Config({ ruleSet: 'custom:c1', customRules, referenceContext: false, referenceImages: false, referenceFiles: false })
+  const { state, ctx } = makeHarness(config, { childEntry: true })
+  ctx.fiber.entry.options.config = config
+  const writes = []
+  const calls = []
+  const llm = {
+    listProviders: () => [{ id: 'p1', name: 'P1' }],
+    resolveModelInfo: async () => ({ context: { contextWindow: 32000 } }),
+    prepareCall: async (cfg) => ({
+      config: cfg,
+      stream: async function* (options) {
+        calls.push(options)
+        yield { type: 'text-delta', index: 0, text: '增强后的提示词' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    }),
+  }
+  ctx.llm = llm
+  ctx.get = (name) => {
+    if (name === 'settings') return { update: async (ns, patch) => { writes.push({ ns, patch }) } }
+    if (name === 'llm') return llm
+    if (name === 'sessions') return { get: () => ({ id: 's1', deriveMessages: () => [] }) }
+    if (name === 'sessionProjections') return { snapshot: () => ({ asOfSeq: 1, values: { modelSelection: { next: { provider: 'p1', model: 'm1' } } } }) }
+    if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'p1', model: 'm1' }) }
+    if (name === 'profileContext') return { entryId: 'include:dsh-prompt-rewriter' }
+    return undefined
+  }
+  plugin.apply(ctx, config)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+
+  const settingsRoute = state.routeDefs.find((route) => route.path === '/api/prompt-enhance/settings')
+  assert.ok(settingsRoute, 'Prompt Rewriter settings route must be registered')
+  const getBody = await (await settingsRoute.fetch(new Request('http://x/api/prompt-enhance/settings', { method: 'GET' }))).json()
+  assert.equal(getBody.ok, true)
+  assert.equal(getBody.values.ruleSet, 'custom:c1', 'the merged config rule selection must not fall back to legacy')
+  assert.equal(getBody.values.customRules, customRules, 'the merged custom rule list must be visible')
+  assert.equal(getBody.values.referenceContext, false, 'volatile boolean references must be unwrapped')
+
+  const postBody = await (await settingsRoute.fetch(new Request('http://x/api/prompt-enhance/settings', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ referenceContext: true }),
+  }))).json()
+  assert.equal(postBody.ok, true, postBody.message ?? 'settings write must succeed')
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0].ns, 'dsh-prompt-rewriter', 'the child fiber must report the parent row id')
+
+  const enhanceRoute = state.routeDefs.find((route) => route.path === '/api/prompt-enhance')
+  assert.ok(enhanceRoute, 'Prompt Rewriter enhance route must be registered')
+  const enhanceBody = await (await enhanceRoute.fetch(new Request('http://x/api/prompt-enhance', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: 's1', draft: '写个函数' }),
+  }))).json()
+  assert.equal(enhanceBody.ok, true, enhanceBody.message ?? 'enhancement must succeed')
+  assert.equal(enhanceBody.ruleSet, 'custom:c1')
+  assert.equal(enhanceBody.ruleName, '我的规则')
+  assert.equal(calls.length, 1)
+  assert.match(calls[0].system, /CUSTOM_RULE_MARKER_ONLY/u, 'the configured custom rule must reach the model')
 }
 
 console.log('PASS merged host: Config has 122 fields from seven components + 7 switches; routes, tools, prompts, commands, hooks and the GEB preset register once; each component can be switched off/on live')
